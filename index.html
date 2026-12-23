@@ -1,0 +1,1550 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>會計室｜整合查詢引擎（四合一）</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS (xlsx) 用於前端直接讀取 .xls / .xlsx / .csv -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    /* 莫蘭迪色系全域設定 */
+    :root {
+      --morandi-bg: #F6F4F0;
+      --morandi-text: #4A4540;
+      --morandi-sage: #7A9086;      /* 鼠尾草綠 - 固定資產 */
+      --morandi-sage-dark: #5E736A;
+      --morandi-blue: #7B96AB;      /* 霧霾藍 - 國外日支 */
+      --morandi-blue-dark: #5F798D;
+      --morandi-oat: #B59A7E;       /* 暖陶土/燕麥金 - 查準規定 */
+      --morandi-oat-dark: #947B61;
+      --morandi-mauve: #96869E;     /* 煙燻藕紫 - 116預算編製手冊 */
+      --morandi-mauve-dark: #776880;
+    }
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      background-color: var(--morandi-bg);
+      color: var(--morandi-text);
+    }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #EFECE6; }
+    ::-webkit-scrollbar-thumb { background: #CFC8BE; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #B5ADA2; }
+    .dropzone-active { border-color: #96869E !important; background-color: #F2EFF4 !important; }
+    /* 柔和微陰影卡片 */
+    .morandi-card {
+      background-color: #FFFFFF;
+      border: 1px solid #EAE5DD;
+      box-shadow: 0 4px 20px -4px rgba(74, 69, 64, 0.05);
+    }
+    .morandi-card:hover {
+      box-shadow: 0 8px 24px -6px rgba(74, 69, 64, 0.09);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-white/95 backdrop-blur border-b border-[#E8E2D9] sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div id="headerIconBox" class="w-11 h-11 rounded-2xl bg-[#96869E] flex items-center justify-center shadow-sm transition-colors duration-300 shrink-0">
+          <!-- 預設顯示可愛愛心筆記本 SVG -->
+          <svg class="w-7 h-7" viewBox="0 0 36 36" fill="none">
+            <rect x="7" y="6" width="22" height="24" rx="4" fill="#FFFDF9" stroke="#6B5C73" stroke-width="1.8"/>
+            <path d="M11 6V30" stroke="#D9CFD9" stroke-width="2"/>
+            <path d="M19.5 14.5C19.5 13.1 20.6 12 22 12C22.8 12 23.5 12.4 24 13C24.5 12.4 25.2 12 26 12C27.4 12 28.5 13.1 28.5 14.5C28.5 17 24 20 24 20C24 20 19.5 17 19.5 14.5Z" fill="#DF9BA2" transform="translate(-3.5, 0) scale(0.95)"/>
+            <rect x="14" y="21" width="10" height="2" rx="1" fill="#C2B5C9"/>
+            <rect x="14" y="25" width="7" height="2" rx="1" fill="#DCD4E0"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold text-[#4A4540] tracking-tight">會計室｜整合查詢引擎（四合一）</h1>
+          <p class="text-xs text-[#8C837A]">固定資產科目 · 國外旅費日支 · 營所稅查核準則 · 116學年度預算編製手冊</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="dataSourceBadge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-[#F2EFF4] text-[#6B5C73] border border-[#DDD6E2] transition-colors">
+          <span class="w-2 h-2 rounded-full bg-[#96869E]"></span>載入中...
+        </span>
+        <button id="toggleImportBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-medium text-[#6B635B] hover:text-[#4A4540] hover:bg-[#F3EFEA] border border-[#E2DBD1] transition cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+          </svg>
+          資料維護（匯入/匯出）
+        </button>
+      </div>
+    </div>
+
+    <!-- 功能分頁切換列（四合一 + 可愛扁平風 SVG 小圖樣） -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap gap-1 border-t border-[#EFECE6] overflow-x-auto">
+      <!-- 分頁 1：固定資產（鼠尾草綠 + 可愛小盆栽） -->
+      <button id="tabAssetBtn" type="button" class="tab-btn whitespace-nowrap px-4 py-3 text-sm font-medium border-b-2 border-transparent text-[#8C837A] hover:text-[#5E736A] hover:bg-[#EFF3F1] transition cursor-pointer flex items-center gap-2">
+        <svg class="w-5 h-5 shrink-0" viewBox="0 0 28 28" fill="none">
+          <path d="M9 17H19L17.6 24H10.4L9 17Z" fill="#CFA187"/>
+          <rect x="8" y="15.5" width="12" height="2.4" rx="1.2" fill="#B8876D"/>
+          <path d="M14 15.5V9.5" stroke="#5E736A" stroke-width="2" stroke-linecap="round"/>
+          <path d="M14 12C11.2 12 8.8 10 8.5 7.2C11.3 7.2 13.7 9 14 12Z" fill="#8DA69A"/>
+          <path d="M14 11C16.8 11 19.2 9 19.5 6.2C16.7 6.2 14.3 8 14 11Z" fill="#7A9086"/>
+        </svg>
+        固定資產科目查詢
+      </button>
+
+      <!-- 分頁 2：國外日支（霧霾藍 + 可愛小飛機與雲朵） -->
+      <button id="tabPerDiemBtn" type="button" class="tab-btn whitespace-nowrap px-4 py-3 text-sm font-medium border-b-2 border-transparent text-[#8C837A] hover:text-[#5F798D] hover:bg-[#EFF3F6] transition cursor-pointer flex items-center gap-2">
+        <svg class="w-5 h-5 shrink-0" viewBox="0 0 28 28" fill="none">
+          <path d="M6.5 21.5H16.5C18 21.5 19.2 20.4 19.2 19C19.2 17.7 18.2 16.6 16.9 16.5C16.5 14.7 14.9 13.5 13.1 13.5C11.4 13.5 9.9 14.6 9.4 16.1C7.7 16.3 6.5 17.6 6.5 19.2V21.5Z" fill="#DDE6EC"/>
+          <path d="M22.5 8.5L13.5 12.2L15.8 14.2L18 16.5L22.5 8.5Z" fill="#7B96AB"/>
+          <path d="M13.5 12.2L10.5 11.2L11.8 9.8L16.5 11L22.5 8.5" stroke="#5F798D" stroke-width="1.4" stroke-linejoin="round"/>
+        </svg>
+        國外日支數額查詢（115 vs 116）
+      </button>
+
+      <!-- 分頁 3：查準規定（暖陶土/燕麥金 + 可愛魔法法典放大鏡） -->
+      <button id="tabTaxBtn" type="button" class="tab-btn whitespace-nowrap px-4 py-3 text-sm font-medium border-b-2 border-transparent text-[#8C837A] hover:text-[#947B61] hover:bg-[#F5F1EC] transition cursor-pointer flex items-center gap-2">
+        <svg class="w-5 h-5 shrink-0" viewBox="0 0 28 28" fill="none">
+          <rect x="6" y="5" width="15" height="18" rx="3" fill="#B59A7E"/>
+          <rect x="8" y="7" width="11" height="14" rx="1.5" fill="#FAF6F1"/>
+          <path d="M10.5 10.5H16.5M10.5 13.5H14.5" stroke="#B59A7E" stroke-width="1.6" stroke-linecap="round"/>
+          <circle cx="19" cy="18.5" r="4" fill="#FFFDF9" stroke="#947B61" stroke-width="1.8"/>
+          <path d="M21.8 21.3L24.5 24" stroke="#947B61" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        查準規定查詢（112.12.11修正）
+      </button>
+
+      <!-- 分頁 4：116預算編製手冊（煙燻藕紫 + 可愛愛心筆記本，預設開啟） -->
+      <button id="tabBudgetBtn" type="button" class="tab-btn whitespace-nowrap px-4 py-3 text-sm font-bold border-b-2 border-[#776880] text-[#5C4F63] bg-[#F2EFF4] transition cursor-pointer flex items-center gap-2">
+        <svg class="w-5 h-5 shrink-0" viewBox="0 0 28 28" fill="none">
+          <rect x="6" y="4.5" width="16" height="19" rx="3.2" fill="#FFFDF9" stroke="#776880" stroke-width="1.6"/>
+          <path d="M9.5 4.5V23.5" stroke="#D8CFD9" stroke-width="1.8"/>
+          <path d="M13 11.2C13 10.1 13.9 9.2 15 9.2C15.6 9.2 16.2 9.5 16.5 10C16.8 9.5 17.4 9.2 18 9.2C19.1 9.2 20 10.1 20 11.2C20 13.2 16.5 15.6 16.5 15.6C16.5 15.6 13 13.2 13 11.2Z" fill="#DF9BA2"/>
+          <rect x="12.5" y="17.8" width="7" height="1.6" rx="0.8" fill="#B5A6BC"/>
+        </svg>
+        116 預算編製手冊查詢
+      </button>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- 可折疊的資料維護面板（四合一共用） -->
+    <section id="importPanel" class="morandi-card rounded-3xl p-5 transition-all hidden">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
+        <div>
+          <h2 id="importPanelTitle" class="text-base font-bold text-[#4A4540]">匯入「116學年度預算編製手冊.xlsx / .csv」</h2>
+          <p id="importPanelDesc" class="text-xs text-[#8C837A] mt-1">資料僅於瀏覽器本機解析，不會上傳至任何外部伺服器。</p>
+        </div>
+        <button id="clearStorageBtn" type="button" class="text-xs text-[#A85C5C] hover:bg-[#F9EFEF] font-medium px-3.5 py-1.5 rounded-xl border border-[#E6CACA] transition self-start md:self-auto cursor-pointer">
+          重設目前分頁為內建資料
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4 p-3.5 rounded-2xl bg-[#F6F4F0] border border-[#E8E2D9]">
+        <div class="text-xs text-[#5E5750] leading-relaxed">
+          <strong class="font-semibold">發布給全院同仁更新：</strong>
+          匯入最新 Excel / CSV 後，點擊右側按鈕下載「已同時內建四份最新資料」的新版 HTML，覆蓋共用資料夾中的舊檔案即可。
+        </div>
+        <button id="exportHtmlBtn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#5A534D] hover:bg-[#4A4540] text-white shadow-sm transition cursor-pointer shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+          </svg>
+          下載更新版 HTML
+        </button>
+      </div>
+
+      <label id="dropzone" class="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-[#D8D0C5] rounded-2xl bg-[#FAF8F5] hover:bg-[#F3EFEA] transition cursor-pointer">
+        <div class="flex flex-col items-center justify-center pt-5 pb-6 text-center px-4">
+          <svg class="w-7 h-7 mb-2 text-[#8C837A]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+          </svg>
+          <p class="text-sm font-medium text-[#5E5750]">點擊選擇檔案，或將 <span id="dropzoneHint" class="text-[#776880] font-semibold">預算編製手冊.xlsx</span> 拖曳至此處</p>
+          <p class="text-xs text-[#9E958C] mt-1">支援格式：.xls、.xlsx、.csv</p>
+        </div>
+        <input id="excelInput" type="file" accept=".xls,.xlsx,.csv" class="hidden">
+      </label>
+      <div id="importStatus" class="mt-3 text-sm rounded-xl p-3 hidden"></div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 分頁 1：固定資產科目查詢（莫蘭迪鼠尾草綠 #7A9086 + 可愛小盆栽） -->
+    <!-- =================================================================== -->
+    <div id="assetView" class="space-y-6 hidden">
+      <section class="bg-gradient-to-br from-[#7A9086] to-[#5E736A] rounded-3xl p-6 sm:p-8 text-white shadow-sm">
+        <div class="max-w-3xl mx-auto text-center">
+          <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-[#EDF2EF] text-xs font-medium mb-3">
+            支援同義詞檢索（例：冷氣／空調、筆電／筆記型電腦）
+          </div>
+          <div class="flex items-center justify-center gap-2.5 mb-5">
+            <!-- 可愛小盆栽 SVG -->
+            <svg class="w-9 h-9 shrink-0" viewBox="0 0 36 36" fill="none">
+              <circle cx="18" cy="18" r="17" fill="#FFFFFF" fill-opacity="0.2"/>
+              <path d="M12 22H24L22.2 30H13.8L12 22Z" fill="#DFB89F"/>
+              <rect x="11" y="20" width="14" height="3" rx="1.5" fill="#C99B7F"/>
+              <path d="M18 20V13" stroke="#EFF4F1" stroke-width="2.2" stroke-linecap="round"/>
+              <path d="M18 16C14.5 16 11.5 13.5 11.2 10C14.7 10 17.6 12.2 18 16Z" fill="#E3ECE7"/>
+              <path d="M18 14.5C21.5 14.5 24.5 12 24.8 8.5C21.3 8.5 18.4 10.7 18 14.5Z" fill="#F2F6F4"/>
+            </svg>
+            <h2 class="text-xl sm:text-2xl font-bold">這項採購應該作哪個會計科目？</h2>
+          </div>
+          <div class="relative">
+            <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+              <svg class="w-5 h-5 text-[#7A9086]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z"></path>
+              </svg>
+            </div>
+            <input id="searchInput" type="text" placeholder="請輸入預計購買的品名、型號、廠商或科目關鍵字..." class="w-full pl-12 pr-12 py-4 rounded-2xl text-[#4A4540] bg-white placeholder-[#A8A097] text-sm sm:text-base font-medium shadow-md focus:outline-none focus:ring-4 focus:ring-white/40 transition">
+            <button id="clearSearchBtn" type="button" title="清除搜尋" class="absolute inset-y-0 right-0 pr-4 flex items-center text-[#A8A097] hover:text-[#4A4540] cursor-pointer hidden">✕</button>
+          </div>
+          <div class="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
+            <span class="text-[#E3ECE7]">常用關鍵字：</span>
+            <button type="button" class="quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">烤燈</button>
+            <button type="button" class="quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">遠紅外線</button>
+            <button type="button" class="quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">心電圖</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="recommendationBox" class="bg-[#EFF3F1] border border-[#D4DFD9] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hidden">
+        <div class="flex items-start gap-3">
+          <div class="w-9 h-9 rounded-xl bg-[#7A9086] text-white flex items-center justify-center shrink-0 mt-0.5">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+            </svg>
+          </div>
+          <div>
+            <p class="text-xs font-semibold text-[#5E736A] tracking-wider">依歷史資料最推薦會計科目 <span class="font-normal opacity-80">（點擊標籤可直接篩選表格）</span></p>
+            <div id="recommendedSubjects" class="mt-1.5 flex flex-wrap items-center gap-2"></div>
+          </div>
+        </div>
+        <div class="text-xs text-[#5E736A] bg-white px-3 py-2 rounded-xl border border-[#D4DFD9] shrink-0">
+          符合筆數：<span id="matchCountSummary" class="font-bold text-sm">0</span> 筆
+        </div>
+      </section>
+
+      <section class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div id="categoryFilters" class="flex flex-wrap items-center gap-2"></div>
+        <div class="text-xs text-[#8C837A] flex items-center gap-3 shrink-0">
+          <span>總資料：<strong id="totalCount" class="text-[#4A4540]">0</strong> 筆</span>
+          <span class="text-[#D8D0C5]">|</span>
+          <span>顯示：<strong id="displayCount" class="text-[#5E736A]">0</strong> 筆</span>
+        </div>
+      </section>
+
+      <section class="morandi-card rounded-3xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-[#EFF3F1] border-b border-[#E0E7E3] text-xs font-semibold text-[#4D5E56]">
+                <th class="py-3.5 px-5 whitespace-nowrap w-48">會計科目</th>
+                <th class="py-3.5 px-5 w-1/2 min-w-[260px]">品名（含規格）</th>
+                <th class="py-3.5 px-5 min-w-[200px]">廠商</th>
+              </tr>
+            </thead>
+            <tbody id="resultsBody" class="divide-y divide-[#F0ECE6] text-sm"></tbody>
+          </table>
+        </div>
+        <div id="emptyState" class="py-14 px-4 text-center hidden">
+          <p class="text-[#5E5750] font-semibold">找不到符合條件的固定資產資料</p>
+        </div>
+        <div id="paginationBar" class="bg-[#FAF8F5] border-t border-[#EAE5DD] px-4 py-3 flex items-center justify-between text-xs text-[#8C837A]">
+          <span id="pageInfo"></span>
+          <div class="flex items-center gap-2">
+            <button id="prevPageBtn" type="button" class="px-3 py-1.5 rounded-lg border border-[#DCD4C9] bg-white hover:bg-[#F3EFEA] disabled:opacity-40 cursor-pointer">上一頁</button>
+            <button id="nextPageBtn" type="button" class="px-3 py-1.5 rounded-lg border border-[#DCD4C9] bg-white hover:bg-[#F3EFEA] disabled:opacity-40 cursor-pointer">下一頁</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 分頁 2：國外旅費日支數額查詢（莫蘭迪霧霾藍 #7B96AB + 可愛小飛機雲朵） -->
+    <!-- =================================================================== -->
+    <div id="perDiemView" class="space-y-6 hidden">
+      <section class="bg-gradient-to-br from-[#7B96AB] to-[#5F798D] rounded-3xl p-6 sm:p-8 text-white shadow-sm">
+        <div class="max-w-3xl mx-auto text-center">
+          <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-[#EAF0F4] text-xs font-medium mb-3">
+            單位：美元（USD）｜116 年 1 月 1 日生效
+          </div>
+          <div class="flex items-center justify-center gap-2.5 mb-5">
+            <!-- 可愛小飛機與雲朵 SVG -->
+            <svg class="w-9 h-9 shrink-0" viewBox="0 0 36 36" fill="none">
+              <circle cx="18" cy="18" r="17" fill="#FFFFFF" fill-opacity="0.2"/>
+              <path d="M8 26H21C22.8 26 24.2 24.6 24.2 22.8C24.2 21.1 23 19.8 21.4 19.6C20.9 17.5 19 16 16.7 16C14.6 16 12.8 17.3 12.1 19.2C10 19.4 8 21.1 8 23.2V26Z" fill="#EDF3F7"/>
+              <path d="M27.5 10.5L16.5 14.8L19.2 17.2L22 19.8L27.5 10.5Z" fill="#FFFFFF"/>
+              <path d="M16.5 14.8L13 13.6L14.6 11.8L20 13.2L27.5 10.5" stroke="#DDE7EE" stroke-width="1.5" stroke-linejoin="round"/>
+            </svg>
+            <h2 class="text-xl sm:text-2xl font-bold">查詢國外旅費日支數額（115 vs 116）</h2>
+          </div>
+          <div class="relative">
+            <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+              <svg class="w-5 h-5 text-[#7B96AB]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z"></path>
+              </svg>
+            </div>
+            <input id="pdSearchInput" type="text" placeholder="請輸入國家、城市（中/英文）或地區，例如：東京、Tokyo、紐約、巴黎..." class="w-full pl-12 pr-12 py-4 rounded-2xl text-[#4A4540] bg-white placeholder-[#A8A097] text-sm sm:text-base font-medium shadow-md focus:outline-none focus:ring-4 focus:ring-white/40 transition">
+            <button id="pdClearSearchBtn" type="button" title="清除搜尋" class="absolute inset-y-0 right-0 pr-4 flex items-center text-[#A8A097] hover:text-[#4A4540] cursor-pointer hidden">✕</button>
+          </div>
+          <div class="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
+            <span class="text-[#E3ECF2]">常用城市：</span>
+            <button type="button" class="pd-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">東京</button>
+            <button type="button" class="pd-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">大阪</button>
+            <button type="button" class="pd-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">首爾</button>
+            <button type="button" class="pd-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">新加坡</button>
+            <button type="button" class="pd-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">巴黎</button>
+            <button type="button" class="pd-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">倫敦</button>
+            <button type="button" class="pd-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">紐約</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div id="pdRegionFilters" class="flex flex-wrap items-center gap-2"></div>
+        <div class="text-xs text-[#8C837A] flex items-center gap-3 shrink-0">
+          <span>總筆數：<strong id="pdTotalCount" class="text-[#4A4540]">0</strong> 筆</span>
+          <span class="text-[#D8D0C5]">|</span>
+          <span>顯示：<strong id="pdDisplayCount" class="text-[#5F798D]">0</strong> 筆</span>
+        </div>
+      </section>
+
+      <section class="morandi-card rounded-3xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-[#EFF3F6] border-b border-[#DEE6EB] text-xs font-semibold text-[#4B6070]">
+                <th class="py-3.5 px-4 whitespace-nowrap">地區</th>
+                <th class="py-3.5 px-4 min-w-[160px]">國家</th>
+                <th class="py-3.5 px-4 min-w-[210px]">城市／其他（含期間）</th>
+                <th class="py-3.5 px-4 text-right whitespace-nowrap">修正前（115年）</th>
+                <th class="py-3.5 px-4 text-right whitespace-nowrap">修正後（116年）</th>
+                <th class="py-3.5 px-4 text-center whitespace-nowrap">增減比較</th>
+                <th class="py-3.5 px-4 min-w-[140px]">說明</th>
+              </tr>
+            </thead>
+            <tbody id="pdResultsBody" class="divide-y divide-[#F0ECE6] text-sm"></tbody>
+          </table>
+        </div>
+        <div id="pdEmptyState" class="py-14 px-4 text-center hidden">
+          <p class="text-[#5E5750] font-semibold">找不到符合條件的國外日支數額資料</p>
+        </div>
+        <div id="pdPaginationBar" class="bg-[#FAF8F5] border-t border-[#EAE5DD] px-4 py-3 flex items-center justify-between text-xs text-[#8C837A]">
+          <span id="pdPageInfo"></span>
+          <div class="flex items-center gap-2">
+            <button id="pdPrevPageBtn" type="button" class="px-3 py-1.5 rounded-lg border border-[#DCD4C9] bg-white hover:bg-[#F3EFEA] disabled:opacity-40 cursor-pointer">上一頁</button>
+            <button id="pdNextPageBtn" type="button" class="px-3 py-1.5 rounded-lg border border-[#DCD4C9] bg-white hover:bg-[#F3EFEA] disabled:opacity-40 cursor-pointer">下一頁</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 分頁 3：查準規定查詢（莫蘭迪暖陶土/燕麥金 #B59A7E + 可愛魔法法典放大鏡） -->
+    <!-- =================================================================== -->
+    <div id="taxView" class="space-y-6 hidden">
+      <section class="bg-gradient-to-br from-[#B59A7E] to-[#947B61] rounded-3xl p-6 sm:p-8 text-white shadow-sm">
+        <div class="max-w-3xl mx-auto text-center">
+          <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-[#FAF5EE] text-xs font-medium mb-3">
+            民國 112 年 12 月 11 日修正｜依條號、主題、關鍵字檢索
+          </div>
+          <div class="flex items-center justify-center gap-2.5 mb-5">
+            <!-- 可愛魔法法典放大鏡 SVG -->
+            <svg class="w-9 h-9 shrink-0" viewBox="0 0 36 36" fill="none">
+              <circle cx="18" cy="18" r="17" fill="#FFFFFF" fill-opacity="0.2"/>
+              <rect x="9" y="8" width="16" height="20" rx="3.2" fill="#FFFDF9"/>
+              <path d="M12.5 8V28" stroke="#E2D3C3" stroke-width="2"/>
+              <path d="M15 13.5H21M15 17H19" stroke="#B59A7E" stroke-width="1.8" stroke-linecap="round"/>
+              <circle cx="23.5" cy="22.5" r="4.5" fill="#FFFDF9" stroke="#7E674F" stroke-width="2"/>
+              <path d="M26.8 25.8L29.5 28.5" stroke="#7E674F" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+            <h2 class="text-xl sm:text-2xl font-bold">營利事業所得稅查核準則（查準規定）</h2>
+          </div>
+          <div class="relative">
+            <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+              <svg class="w-5 h-5 text-[#B59A7E]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z"></path>
+              </svg>
+            </div>
+            <input id="taxSearchInput" type="text" placeholder="請輸入條號或關鍵字，例如：第74條、旅費、伙食費、八萬元、交際費、折舊..." class="w-full pl-12 pr-12 py-4 rounded-2xl text-[#4A4540] bg-white placeholder-[#A8A097] text-sm sm:text-base font-medium shadow-md focus:outline-none focus:ring-4 focus:ring-white/40 transition">
+            <button id="taxClearSearchBtn" type="button" title="清除搜尋" class="absolute inset-y-0 right-0 pr-4 flex items-center text-[#A8A097] hover:text-[#4A4540] cursor-pointer hidden">✕</button>
+          </div>
+          <div class="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
+            <span class="text-[#F4ECE2]">常查條文：</span>
+            <button type="button" class="tax-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">旅費</button>
+            <button type="button" class="tax-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">伙食費</button>
+            <button type="button" class="tax-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">修繕費</button>
+            <button type="button" class="tax-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">八萬元</button>
+            <button type="button" class="tax-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">交際費</button>
+            <button type="button" class="tax-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">捐贈</button>
+            <button type="button" class="tax-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">呆帳</button>
+            <button type="button" class="tax-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">折舊</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div id="taxChapterFilters" class="flex flex-wrap items-center gap-2"></div>
+        <div class="text-xs text-[#8C837A] flex items-center gap-3 shrink-0">
+          <span>內建條文：<strong id="taxTotalCount" class="text-[#4A4540]">0</strong> 條</span>
+          <span class="text-[#D8D0C5]">|</span>
+          <span>顯示：<strong id="taxDisplayCount" class="text-[#947B61]">0</strong> 條</span>
+        </div>
+      </section>
+
+      <section id="taxResultsList" class="space-y-4"></section>
+
+      <div id="taxEmptyState" class="morandi-card rounded-3xl py-14 px-4 text-center hidden">
+        <p class="text-[#5E5750] font-semibold">找不到符合條件的查核準則條文</p>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 分頁 4：116 預算編製手冊查詢（莫蘭迪煙燻藕紫 #96869E + 可愛愛心筆記本） -->
+    <!-- （已依需求完全移除上方四格總覽資訊卡片，一進入頁面直接呈現搜尋框！） -->
+    <!-- =================================================================== -->
+    <div id="budgetView" class="space-y-6">
+      <section class="bg-gradient-to-br from-[#96869E] to-[#776880] rounded-3xl p-6 sm:p-8 text-white shadow-sm">
+        <div class="max-w-3xl mx-auto text-center">
+          <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-[#F4F0F6] text-xs font-medium mb-3">
+            科目定義 · 釋例 · 編製基準 · 編列單位（含統編規則）· 核銷範本
+          </div>
+          <div class="flex items-center justify-center gap-2.5 mb-5">
+            <!-- 可愛愛心筆記本 SVG -->
+            <svg class="w-10 h-10 shrink-0" viewBox="0 0 36 36" fill="none">
+              <circle cx="18" cy="18" r="17" fill="#FFFFFF" fill-opacity="0.22"/>
+              <rect x="8.5" y="7" width="19" height="22" rx="3.8" fill="#FFFDF9"/>
+              <path d="M12.5 7V29" stroke="#E0D6E4" stroke-width="2"/>
+              <path d="M15.8 14.2C15.8 12.9 16.8 11.9 18.1 11.9C18.8 11.9 19.4 12.2 19.8 12.8C20.2 12.2 20.8 11.9 21.5 11.9C22.8 11.9 23.8 12.9 23.8 14.2C23.8 16.6 19.8 19.2 19.8 19.2C19.8 19.2 15.8 16.6 15.8 14.2Z" fill="#DF9BA2"/>
+              <rect x="15.5" y="21.5" width="8.5" height="2" rx="1" fill="#C4B6CA"/>
+              <rect x="15.5" y="25" width="6" height="2" rx="1" fill="#DFD7E3"/>
+            </svg>
+            <h2 class="text-xl sm:text-2xl font-bold">116 學年度預算編製手冊查詢</h2>
+          </div>
+          <div class="relative">
+            <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+              <svg class="w-5 h-5 text-[#96869E]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z"></path>
+              </svg>
+            </div>
+            <input id="budgetSearchInput" type="text" placeholder="搜尋科目代碼、名稱、編列單位或核銷範本，例如：1305、610519、伙食費、修繕、研究訓練..." class="w-full pl-12 pr-12 py-4 rounded-2xl text-[#4A4540] bg-white placeholder-[#A8A097] text-sm sm:text-base font-medium shadow-md focus:outline-none focus:ring-4 focus:ring-white/40 transition">
+            <button id="budgetClearSearchBtn" type="button" title="清除搜尋" class="absolute inset-y-0 right-0 pr-4 flex items-center text-[#A8A097] hover:text-[#4A4540] cursor-pointer hidden">✕</button>
+          </div>
+          <div class="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
+            <span class="text-[#EAE2EE]">常查科目：</span>
+            <button type="button" class="budget-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">1305</button>
+            <button type="button" class="budget-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">610519</button>
+            <button type="button" class="budget-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">伙食費</button>
+            <button type="button" class="budget-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">修繕費</button>
+            <button type="button" class="budget-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">研究訓練費</button>
+            <button type="button" class="budget-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">旅費</button>
+            <button type="button" class="budget-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">統編</button>
+            <button type="button" class="budget-quick-kw px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 transition cursor-pointer">8萬元</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 分類篩選 -->
+      <section class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div id="budgetCategoryFilters" class="flex flex-wrap items-center gap-2"></div>
+        <div class="text-xs text-[#8C837A] flex items-center gap-3 shrink-0">
+          <span>內建項目：<strong id="budgetTotalCount" class="text-[#4A4540]">0</strong> 筆</span>
+          <span class="text-[#D8D0C5]">|</span>
+          <span>顯示：<strong id="budgetDisplayCount" class="text-[#776880]">0</strong> 筆</span>
+        </div>
+      </section>
+
+      <!-- 預算編製手冊卡片列表 -->
+      <section id="budgetResultsList" class="space-y-4"></section>
+
+      <div id="budgetEmptyState" class="morandi-card rounded-3xl py-14 px-4 text-center hidden">
+        <p class="text-[#5E5750] font-semibold">找不到符合條件的預算編製手冊內容</p>
+        <p class="text-xs text-[#8C837A] mt-1">請嘗試改用其他關鍵字（如「1307」、「旅費」、「修繕」）。</p>
+      </div>
+    </div>
+
+  </main>
+
+  <footer class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 text-center text-xs text-[#9E958C]">
+    會計室內部查詢輔助工具｜歷史資料、對照表、法規條文與預算手冊僅供輔助查詢，實際報支與編列仍請依主管機關與院內最新公告辦理。
+  </footer>
+
+  <!-- Toast 通知訊息 -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 bg-[#4A4540] text-white text-xs sm:text-sm px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 transition-all hidden">
+    <svg class="w-4 h-4 text-[#A9C2B6] shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path>
+    </svg>
+    <span id="toastText"></span>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. 內建資料區（匯出更新版 HTML 時會自動覆寫此四區塊）
+    // =========================================================================
+    /*__EMBEDDED_DATA_START__*/
+    const DEFAULT_DEMO_DATA = [
+      { name: "烤燈(BL-20-A)", subject: "醫療設備", vendor: "吉瑞祥實業有限公司" },
+      { name: "遠紅外線治療儀(TY-101F)", subject: "醫療設備", vendor: "寬譜醫學科技股份有限公司" },
+      { name: "十二頻道電腦心電圖機(BIONET CARDIO7)", subject: "醫療設備", vendor: "尚理儀器股份有限公司" }
+    ];
+    /*__EMBEDDED_DATA_END__*/
+
+    /*__EMBEDDED_PERDIEM_START__*/
+    const DEFAULT_PERDIEM_DATA = [
+      { region: "亞太地區", country: "日本(Japan)", city: "東京(Tokyo)", rate115: 299, rate116: 300, diff: 1, note: "依聯合國標準調增" },
+      { region: "亞太地區", country: "日本(Japan)", city: "大阪(Osaka)", rate115: 246, rate116: 240, diff: -6, note: "依聯合國標準調減" },
+      { region: "亞太地區", country: "南韓(Korea)", city: "首爾(Seoul)", rate115: 290, rate116: 293, diff: 3, note: "依聯合國標準調增" },
+      { region: "亞太地區", country: "新加坡(Singapore)", city: "新加坡(Singapore)", rate115: 452, rate116: 456, diff: 4, note: "依聯合國標準調增" },
+      { region: "歐洲地區", country: "法國(France)", city: "巴黎(Paris)", rate115: 439, rate116: 438, diff: -1, note: "依聯合國標準調減" },
+      { region: "歐洲地區", country: "英國(United Kingdom)", city: "倫敦(London)", rate115: 510, rate116: 510, diff: 0, note: "持平" },
+      { region: "北美洲地區", country: "美國(U.S.A.)", city: "紐約市(New York) (01/01-08/31)", rate115: 510, rate116: 590, diff: 80, note: "依聯合國標準調增" },
+      { region: "北美洲地區", country: "美國(U.S.A.)", city: "紐約市(New York) (09/01-12/31)", rate115: 580, rate116: 670, diff: 90, note: "依聯合國標準調增" }
+    ];
+    /*__EMBEDDED_PERDIEM_END__*/
+
+    /*__EMBEDDED_TAX_START__*/
+    const DEFAULT_TAX_DATA = [
+      {
+        chapter: "第一章 總則",
+        article: "第 2 條",
+        title: "帳載事項與稅務申報調整",
+        summary: "會計事項依 IFRS/企業會計準則記載，申報時與稅法不符應自行帳外調整。",
+        content: "營利事業之會計事項，應參照商業會計法、商業會計處理準則、企業會計準則公報、金管會認可之國際財務報導準則(IFRS)等據實記載。辦理所得稅結算申報時，其帳載事項與所得稅法、本準則及有關法令規定未符者，應於申報書內自行調整之。"
+      },
+      {
+        chapter: "第二章 帳簿憑證",
+        article: "第 12 條",
+        title: "外來憑證與內部憑證規定",
+        summary: "對外會計事項原則上須取得外來憑證，除特定條文外不得以內部憑證代替。",
+        content: "對外會計事項，應取得外來憑證或給與他人憑證；其應取得外來憑證者，除第68條、第74條第3款第2目之3、之4與之6、第78條、第79條、第80條、第88條等規定得以內部憑證認定者外，不得以內部憑證代替；其以內部憑證代替者，應不予認定。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 67 條",
+        title: "普通收據限額（千分之三十）",
+        summary: "取得小規模營利事業之普通收據，全年累計不得超過製造及營業費用總額千分之三十。",
+        content: "費用及損失未經取得原始憑證或記載事項不符者不予認定。\n營利事業依本準則規定列支之製造費用及營業費用，如係取得小規模營利事業出具之普通收據，其全年累計金額以不超過當年度經稽徵機關核定之製造費用及營業費用之總額千分之三十為限，超過部分，不予認定。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 71 條",
+        title: "薪資支出（含加班費、退休金）",
+        summary: "薪資總額定義、退休金提撥上限（勞退新制/舊制15%）、加班費須有加班紀錄。",
+        content: "一、薪資總額包括：薪金、俸給、工資、津貼、獎金、退休金、資遣費、按期定額給付之交通費及膳宿費、各種補助費及其他給與。\n八、適用勞基法之營利事業，每年度提撥勞工退休準備金或提繳勞工退休金，得在不超過當年度已付薪資總額15%限度內，以費用列支。\n十三、因業務需要延時加班而發給之加班費，應有加班紀錄，憑以認定；未提供加班紀錄或超出勞基法第32條標準部分，仍應按薪資支出列帳並合併員工薪資扣繳。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 72 條",
+        title: "租金支出",
+        summary: "約定數額查核、代付稅捐視同租金、預付租金列遞延費用及合法憑證。",
+        content: "一、租金支出應查核其約定支付方法及數額，超出部分不予認定。\n三、承租人代出租人履行其他債務及支付任何損費或稅捐，經約定由承租人負擔者，視同租金支出。\n六、預付租金應以其有效期間未經過部分，列為遞延費用。\n十、合法憑證為統一發票、收據或簽收之簿摺，或載明租金字樣之銀行匯款回條。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 74 條",
+        title: "旅費（國內外日支數額與憑證）",
+        summary: "國內膳雜費（董事長等700元、一般職員600元）、國外出差比照中央日支數額表、機票登機證規定。",
+        content: "一、旅費支出應提示詳載逐日前往地點、訪洽對象及內容等之出差報告單及相關文件。\n三、(一)國內出差膳雜費：\n  1. 董事長、總經理、經理、廠長：每人每日新臺幣 700 元。\n  2. 其他職員：每人每日新臺幣 600 元。\n(二)國外出差膳宿雜費：比照國外出差旅費報支要點，依中央政府各機關派赴國外各地區出差人員生活費日支數額表認定。自行訂有宿費檢據核實報銷辦法者，宿費核實認定外，膳雜費按上述標準五成列支。\n(三)出差期間跨越新、舊標準規定者，依出差日期分別按新、舊標準計算之。\n(四)乘坐國際航線飛機應檢附：行程證明（電子機票等）、出國事實證明（登機證/護照影本等）、支付票款證明（購票證明/代收轉付收據等）。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 77 條",
+        title: "修繕費（資本支出 vs 費用化）",
+        summary: "效能非2年內耗竭或足以增加價值者列資本支出；維持正常使用者列費用。",
+        content: "一、修繕費支出凡足以增加原有資產之價值者（如屋頂、牆壁、地板、氣溫調節換置），應作為資本支出。\n二、修繕費支出其效能非二年內所能耗竭者，應作為資本支出，加入原資產實際成本餘額內計算。\n三、凡因維持資產之使用、防止損壞或維持正常使用而修理或換置之支出（如油漆粉刷、水電修理），准作為費用列支。\n四、購買物料零件自行裝修換置者，每件金額不超過新臺幣一萬元者，得免查核領料換修之紀錄。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 77-1 條",
+        title: "修繕或購置固定資產 8 萬元費用化門檻",
+        summary: "耐用年限不及2年，或支出金額不超過新臺幣 8 萬元者，得列為當年度費用。",
+        content: "營利事業修繕或購置固定資產，其耐用年限不及二年，或其耐用年限超過二年，而支出金額不超過新臺幣八萬元者，得以其成本列為當年度費用。但整批購置大量器具，每件金額雖未超過新臺幣八萬元，其耐用年限超過二年者，仍應列作資本支出。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 78 條",
+        title: "廣告費",
+        summary: "報章雜誌、贈品樣品、贊助公益體育活動之認定範圍及原始憑證。",
+        content: "一、包括報章雜誌廣告、傳單海報、贈送樣品（印有不得銷售字樣）、銷貨附贈物品、贊助公益或體育活動具有廣告性質之各項費用等。\n二、原始憑證：報章廣告應檢附收據及樣張；贊助公益體育活動應取得統一發票或合法憑證，並檢附載有活動及營利事業名稱之廣告品或相片。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 79 條",
+        title: "捐贈",
+        summary: "政府/國防無上限、公益團體10%限額、政治獻金10%且不超過50萬元、私校興學基金會規定。",
+        content: "一、(一)為協助國防、勞軍、對各級政府、災害防救法、運動產業發展條例第26條等捐贈，不受金額限制。\n(二)對政黨、政治團體及擬參選人之捐贈，以不超過所得額10%為限，總額不得超過新臺幣50萬元。\n(五)對合於所得稅法第11條第4項之機關團體捐贈及公益信託，合計以不超過所得額10%為限。\n(六)透過私校興學基金會未指定特定學校之捐款得全數列費用；指定者以不超過所得額25%為限。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 80 條",
+        title: "交際費（限額標準）",
+        summary: "依進貨、銷貨、運輸、勞務等級距計算最高限額；外銷業務得另列支 2% 特別交際費。",
+        content: "一、(一)進貨：3,000萬以下千分之1.5（簽證/藍色千分之2）；超過部分依級距遞減。\n(二)銷貨：3,000萬以下千分之4.5（簽證/藍色千分之6）；3,000萬~1.5億千分之3（簽證千分之4）；1.5億~6億千分之2（簽證千分之3）；6億以上千分之1（簽證千分之1.5）。\n(七)經營外銷業務取得外匯收入者，除一般交際費外，並得在不超過當年度外銷收入2%範圍內，列支特別交際應酬費。\n四、原始憑證：在外宴客以統一發票為憑（免用發票者為普通收據）。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 81 條",
+        title: "職工福利",
+        summary: "成立職福會者得依實收資本5%、每月營收0.05%~0.15%、下腳變價20%~40%提撥。",
+        content: "一、職工福利金之提撥，以已成立職工福利委員會者為限。\n二、提撥標準：(一)創立時及增資資本額5%內一次提撥（每年不超過20%列費）；(三)每月營業收入總額內提撥0.05%至0.15%；(四)下腳變價時提撥20%至40%。\n六、已依法成立職福會者，員工文康、旅遊、聚餐費用應先在福利金項下列支，不足再以其他費用列支。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 83 條",
+        title: "保險費（含團體保險2,000元）",
+        summary: "員工團保每人每月 2,000 元以內免視為員工薪資所得，超過部分應列單申報。",
+        content: "五、營利事業為員工投保之團體人壽、健康、傷害及年金保險，以營利事業或被保險員工及其家屬為受益人者，准予認定。每人每月保險費合計在新臺幣二千元以內部分，免視為被保險員工之薪資所得；超過部分視為對員工之補助費，應轉列薪資所得並列單申報。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 88 條",
+        title: "伙食費（自112年起每人每月3,000元）",
+        summary: "一般營利事業每人每月最高新臺幣 3,000 元免視為員工薪資所得（含加班誤餐費）。",
+        content: "二、(一)一般營利事業列支標準：職工每人每月伙食費，包括加班誤餐費，自中華民國112年1月1日起最高以新臺幣三千元為限，免視為員工之薪資所得。超過部分如屬按月定額發給者應轉列薪資所得。\n(二)航運及漁撈業：國際遠洋320元/日、近洋270元/日、國內230元/日。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 90 條",
+        title: "稅捐",
+        summary: "營所稅、個人綜所稅、滯納金、罰鍰不得列為費用；土地增值稅與不得扣抵進項稅額規定。",
+        content: "一、個人綜合所得稅不得列費。二、營利事業所得稅屬盈餘分配，不得列費。\n六、各種稅法之滯納金、滯報金、怠報金、罰鍰及未依法扣繳補繳稅款不予認定。\n十、進口關稅應列貨物成本。十一、購置土地房屋之契稅、印花稅併入成本。\n十三、營業稅法第19條不得扣抵之進項稅額，得按原支出項目列支。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 94 條",
+        title: "呆帳損失",
+        summary: "備抵呆帳限額1%、實際發生呆帳要件（倒閉逃匿存證函、逾期2年催收未果）。",
+        content: "二、備抵呆帳餘額，最高不得超過應收帳款及應收票據餘額之 1%（或前3年實際發生呆帳比率平均數）。\n五、視為實際發生呆帳損失：(一)債務人倒閉、逃匿、重整、和解或破產；(二)債權逾期二年，經催收後未經收取本金或利息者。\n六、倒閉逃匿須取具無法送達之存證函；逾期二年須取具已送達、拒收退回之存證函或法院訴追證明。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 95 條",
+        title: "折舊（含乘人小客車 250 萬限額）",
+        summary: "不得短於耐用年數表；新購置乘人小客車限額250萬（租賃業500萬）；報廢應事前報備或簽證。",
+        content: "二、固定資產折舊應按不短於固定資產耐用年數表規定之耐用年數逐年提列。\n十、固定資產未達耐用年數毀滅或廢棄者，除依會計師簽證報告或主管機關監毀證明核實認定外，應於事前報請稽徵機關備查。\n十三、新購置乘人小客車計提折舊，實際成本以不超過新臺幣250萬元為限；租賃業營業用小客車以不超過500萬元為限。超提折舊額不予認定。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 101-1 條",
+        title: "商品報廢",
+        summary: "過期、變質、呆滯報廢應於事實發生後30日內報請稽徵機關勘查監毀，或依會計師簽證認定。",
+        content: "一、商品或原料、物料、在製品等因過期、變質、破損或呆滯而報廢者，除可依會計師查核簽證報告核實認定外，應於事實發生後三十日內檢具清單報請該管稽徵機關派員勘查監毀，或事業主管機關監毀並取具證明文件。"
+      },
+      {
+        chapter: "第五章 費用類之查核",
+        article: "第 102 條",
+        title: "災害損失",
+        summary: "不可抗力災害應於事實發生次日起 30 日內報請勘查；損失鉅大者得於 5 年內平均攤列。",
+        content: "一、遭受地震、風災、水災、火災等不可抗力之災害損失，受有保險賠償部分不得列損。\n二、應於事實發生後之次日起三十日內，檢具清單及證明文件報請該管稽徵機關派員勘查。\n四、災害損失應列為當年度損失。但損失較為鉅大者，得於五年內平均攤列。"
+      }
+    ];
+    /*__EMBEDDED_TAX_END__*/
+
+    /*__EMBEDDED_BUDGET_START__*/
+    const DEFAULT_BUDGET_DATA = [
+      // --- 資本支出 (1301~1321) ---
+      {
+        category: "資本支出",
+        code: "1301",
+        title: "房屋建物",
+        unit: "工務組（需統編）",
+        voucherTemplate: "購置/興建【建物名稱】工程款（附合約、驗收單及發票）",
+        definition: "凡所有房屋建物及其附屬設備皆屬之。",
+        examples: "財產編碼 2 類，參考房屋建物之財產清冊。",
+        basis: "配合院方政策編列。"
+      },
+      {
+        category: "資本支出",
+        code: "1303",
+        title: "建物改良",
+        unit: "各單位提出由工務組統合（需統編）",
+        voucherTemplate: "【地點/單位】建物結構改良/整修工程款（附估價單、規格說明及驗收紀錄）",
+        definition: "凡所有房屋結構之改良、大修皆屬之。",
+        examples: "財產編碼 8 類，參考房屋建物之財產清冊。",
+        basis: "配合院方政策及各預算單位實際需要編列（需附規格說明詳列細項）。"
+      },
+      {
+        category: "資本支出",
+        code: "1305",
+        title: "醫療設備",
+        unit: "各醫療單位及護理單位",
+        voucherTemplate: "購置【醫療設備名稱/型號】（汰舊換新請註明原財產編號；附估價單、請購評估表）",
+        definition: "凡提供醫院直接或間接作為醫療工作使用之設備以及設備之改良，使其效用提昇、耐用年限延長者皆屬之。",
+        examples: "財產編碼 3 類：病床、心電圖、呼吸器、洗牙機、超音波掃瞄儀、X光機、內視鏡、保溫燈、輸血加溫器、急救車、多功能推床、輸液幫浦、脂肪墊、藥車、生理量測器、鉛衣、氣墊床，以及 8 萬元以上或使用年限 2 年以上者等。",
+        basis: "依各預算單位實際需要編列（每項設備需填「重大儀器設備請購評估表」及估價單）。"
+      },
+      {
+        category: "資本支出",
+        code: "1307",
+        title: "電腦設備",
+        unit: "各單位提出由資訊室統合（需統編）",
+        voucherTemplate: "購置【電腦/印表機/週邊設備名稱】一批（附資訊室審核紀錄及估價單）",
+        definition: "凡所有供全院電腦運轉及週邊設備，以及開發電腦系統之工程，大電腦之改良皆屬之。",
+        examples: "財產編碼 7 類：新購特殊規格之印表機、工作站、個人電腦、掃描器、數據機、條碼讀取機、診間報到機等，以及 8 萬元以上或使用年限 2 年以上者。",
+        basis: "依各預算單位實際需要編列。"
+      },
+      {
+        category: "資本支出",
+        code: "1309",
+        title: "運輸設備",
+        unit: "事務組",
+        voucherTemplate: "購置【公務車/救護車】價款（附合約、牌照登記書及發票）",
+        definition: "凡提供醫院運輸使用之交通設備皆屬之。",
+        examples: "財產編碼 401 類：公務車、救護車、院長座車等。",
+        basis: "依各預算單位實際需要編列。"
+      },
+      {
+        category: "資本支出",
+        code: "1311",
+        title: "什項設備",
+        unit: "公共區域：事務組；電視機：工務組統合；其他：各單位",
+        voucherTemplate: "購置【辦公設備/傢俱名稱】（單價 8 萬元以上或耐用年限 2 年以上）",
+        definition: "凡所有辦公設備、傢俱以及不屬於醫療、電腦、運輸之各項設備金額 8 萬元以上或使用年限 2 年以上者等皆屬之。",
+        examples: "財產編碼 5 類：職員桌、職員椅、書櫃、除濕機、自動裝訂機、候診椅、微波爐、烤箱、電腦桌、投影機、床頭櫃、工作車、三層推車、高腳椅、陪病椅、保溫餐車、電視機等。",
+        basis: "依各預算單位實際需要編列。"
+      },
+      {
+        category: "資本支出",
+        code: "1313",
+        title: "租賃資產",
+        unit: "企劃組及會計室",
+        voucherTemplate: "【月份】租賃資產【儀器名稱】租金（依租賃合約）",
+        definition: "凡所有以租賃資產契約方式取得之儀器設備皆屬之。",
+        examples: "融資租賃取得之大型醫療或事務設備。",
+        basis: "依本院簽訂合約編列。"
+      },
+      {
+        category: "資本支出",
+        code: "1321",
+        title: "電儀設備",
+        unit: "各單位",
+        voucherTemplate: "購置【電話小總機/專線通訊設備】（附驗收單及發票）",
+        definition: "凡提供醫院通訊設備皆屬之。",
+        examples: "財產編碼 405 類：電話小總機、電話專線等。",
+        basis: "依各預算單位實際需要編列。"
+      },
+
+      // --- 費用支出 (610101~610599) ---
+      {
+        category: "費用支出",
+        code: "610101~610105",
+        title: "薪資 / 年終獎金 / 獎勵金 / 加班費",
+        unit: "人力資源室",
+        voucherTemplate: "【月份】全院員工薪資／加班費／獎勵金（附薪資清冊及加班紀錄）",
+        definition: "凡行政人員(含顧問及營養師)、非主治醫師之其他醫師、醫療技術專業人員、護理人員、實習醫師、見習醫師及工讀生之薪資、年終獎金、獎勵金、應/免稅加班費皆屬之。",
+        examples: "610101 薪資、610102 年終獎金、610103 獎勵金（考核獎金、首長盈餘獎勵金）、610104 應稅加班費、610105 免稅加班費。",
+        basis: "按現有人數及新年度預計招募人力依各職級薪資計算。"
+      },
+      {
+        category: "費用支出",
+        code: "610106",
+        title: "伙食費",
+        unit: "人力資源室",
+        voucherTemplate: "【月份】員工伙食津貼（每人每月 3,000 元，附印領清冊）",
+        definition: "員工每月領取之伙食津貼。",
+        examples: "每月定額發給之員工伙食津貼（免稅限額 3,000 元）。",
+        basis: "每人每月 3,000 元。"
+      },
+      {
+        category: "費用支出",
+        code: "610113~610115",
+        title: "外包工資 / 醫師費 / 福利費",
+        unit: "工務組、事務組、營養室、會計室、人力資源室",
+        voucherTemplate: "【月份】【外包服務項目】維護費（附出勤/驗收單及發票）",
+        definition: "610113 外包工資（機電/空調/清潔/傳送/警衛保全/洗碗）；610114 醫師費（主治醫師執行業務所得）；610115 福利費（三節生日禮券、旅遊補助、員工餐廳補助）。",
+        examples: "機電/空調維護費（工務組）、清潔/傳送/保全（事務組）、洗碗清潔外包（營養室）、各科 PF（會計室）、禮券與員工餐廳補助（人資室）。",
+        basis: "依外包合約、預估醫收 PF 分配率或院方政策編列。"
+      },
+      {
+        category: "費用支出",
+        code: "610201",
+        title: "藥品費",
+        unit: "庫備：藥劑部；非庫備：各單位（交資材組統合）",
+        voucherTemplate: "購置【藥品名稱】一批（附驗收單及發票）",
+        definition: "醫院直接醫療用之各類藥品支出。",
+        examples: "內服、外用、針劑、麻藥、酒精、腹膜透析液、試劑及核醫用藥等。",
+        basis: "參考過去年度經驗值及新年度預估醫務收入推算。"
+      },
+      {
+        category: "費用支出",
+        code: "610301",
+        title: "衛材費",
+        unit: "庫備：資材組；非庫備：各單位（交資材組統合）",
+        voucherTemplate: "購置【衛材品名/規格】一批（附驗收單及發票）",
+        definition: "醫療照護與檢驗消耗性衛材支出。",
+        examples: "氣圈、約束帶、冰寶、護理包、臍夾、遮光袋、紙手術衣帽、甘油球、廢液收集袋、擦手紙、儀器專用報告紙張等。",
+        basis: "參考過去年度經驗值及新年度預估醫務收入推算。"
+      },
+      {
+        category: "費用支出",
+        code: "610501",
+        title: "租金支出",
+        unit: "事務組、工務組、醫工組、醫事室門診組、泌尿科",
+        voucherTemplate: "【月份/期間】【租賃標的】租金（附租賃合約及發票/收據）",
+        definition: "營業租賃各項設備、場地、第四台等支出。",
+        examples: "第四台（宿舍事務組、院內工務組）、房屋/貨櫃/床墊/洗烘衣機租金（事務組）、額溫槍租金（醫工組）、自動繳費機（醫事室門診組）、體外磁波骨底治療儀治療卡（泌尿科）。",
+        basis: "依合約及實際需要編列。"
+      },
+      {
+        category: "費用支出",
+        code: "610502",
+        title: "文具印刷",
+        unit: "各單位（消耗品依資材組/事務組規定）",
+        voucherTemplate: "購置【影印紙/碳粉匣/表單印製】（附發票及明細）",
+        definition: "日常辦公消耗文具與印製表單支出。",
+        examples: "影印紙、碳粉匣、墨水匣、電子發票紙捲、名片印章、外送影印裝訂等。",
+        basis: "依過去年度經驗值及實際需要編列。"
+      },
+      {
+        category: "費用支出",
+        code: "610503",
+        title: "書報雜誌",
+        unit: "各單位",
+        voucherTemplate: "訂閱【報紙/非專業雜誌名稱】（期間：YYYY/MM-YYYY/MM）",
+        definition: "非專業性質之書籍、報紙與刊物。",
+        examples: "候診區報紙、一般雜誌（若屬專業醫學性質者應轉列「610518 研究訓練費」）。",
+        basis: "依實際需要編列。"
+      },
+      {
+        category: "費用支出",
+        code: "610506",
+        title: "旅費（限新北市以外）",
+        unit: "各單位編列，交由人力資源室統合（需統編）",
+        voucherTemplate: "【姓名】赴【地點】公出/研討會差旅費（日期：MM/DD-MM/DD，附出差報告單、票根/電子機票及登機證）",
+        definition: "凡院內員工因公務需要赴國內（限新北市以外）、外出差所報支之旅費（交通費、膳宿雜費等）屬之。",
+        examples: "高鐵/台鐵車票、機票、住宿費、國內外日支膳雜費。",
+        basis: "依「臺北醫學大學附設醫院員工出差旅費辦法」支付標準及行事計劃編列。"
+      },
+      {
+        category: "費用支出",
+        code: "610507",
+        title: "運費",
+        unit: "公務車資：各單位交總務室統合；物流：資材組",
+        voucherTemplate: "【月份】公務車油資/計程車資/過路費/貨運配送費（附乘車證明或發票）",
+        definition: "搬運、油資、過路費與配送運費。",
+        examples: "搬運垃圾、公務車油資、過路費、停車費、計程車資、物流配送費。",
+        basis: "依合約及實際需要編列。"
+      },
+      {
+        category: "費用支出",
+        code: "610508",
+        title: "郵電費",
+        unit: "電信：資訊室；公務郵資：各單位；快遞：秘書組等",
+        voucherTemplate: "【月份】公務郵資/電話費/快遞費（附郵局購票證明或帳單）",
+        definition: "通訊、網路、郵寄與快遞費用。",
+        examples: "總機與專線電話費/台灣大哥大電信（資訊室）、公務郵資（各單位自行編列）、快遞費（秘書組、檢驗科、保險組、事業發展部、新生兒加護病房）。",
+        basis: "依合約及實際需要編列。"
+      },
+      {
+        category: "費用支出",
+        code: "610509 / 610524",
+        title: "修繕費 / 修繕費-合約",
+        unit: "資訊室、事務組、醫工組、工務組（需統編）",
+        voucherTemplate: "【設備/地點】維修費/年度保養費（附叫修單、保養紀錄及發票）",
+        definition: "維持資產正常運作之維修及年度保養合約費用。",
+        examples: "電腦軟硬體（資訊室統合）；景觀維護、飲水機濾心、公務車、警民連線（事務組）；醫療儀器器械（醫工組）；地坪滲水、排水、機電、防水、土木、空調、電梯、空氣清淨機（工務組統合）。",
+        basis: "依實際需要或年度保養合約編列。"
+      },
+      {
+        category: "費用支出",
+        code: "610518",
+        title: "研究訓練費",
+        unit: "各單位提出交由教學部、研究部統合（產學合作由事業發展部）",
+        voucherTemplate: "【活動/計畫名稱】報名費/講師費/論文編修費/IRB審查費（附核准簽呈、出席簽到或發票）",
+        definition: "涵蓋教學經費、研究經費及進修經費三大類。",
+        examples: "教學行政薪資、講師鐘點費、專業書籍、國內外學術研討會、IRB 試驗計畫審查費、論文研究獎勵、英文編修費、進修補助（住院醫師/實習醫學生薪資不得列入；院外補助款不需編列）。",
+        basis: "參照釋例及本年度行事計劃編列。"
+      },
+      {
+        category: "費用支出",
+        code: "610519",
+        title: "雜項購置（8 萬元以下門檻）",
+        unit: "垃圾桶/公佈欄/指示牌/監視器交事務組統合；其餘各單位",
+        voucherTemplate: "購置【品名/數量】（單價未達 8 萬元或耐用年限 2 年以下，附發票/收據）",
+        definition: "凡無法歸屬醫療儀器、電腦、運輸、什項等設備者，此類資產耐用年限在二年以內，或二年以上但價值不及八萬元者。",
+        examples: "磅秤、畫框、窗簾、壓克力牌(指示牌)、百葉窗、滅火器、叫號燈、垃圾桶、公佈欄、洗手架、擦手紙架、傳送盒、海報架、時鐘、白板、抽吸瓶、不鏽鋼器械瓶盒、砂袋等。",
+        basis: "耐用年限 2 年以內，或 2 年以上但價值不及 8 萬元者。"
+      },
+      {
+        category: "費用支出",
+        code: "610599",
+        title: "其他費用",
+        unit: "人資室、事務組、社工室、勞安室、出納組（部分需統編）",
+        voucherTemplate: "【會議/活動名稱】便當費/餐費 或 【學會名稱】常年會費（附簽到表及發票/收據）",
+        definition: "值班與會議餐費、會費、員工健檢及刷卡手續費等。",
+        examples: "值班便當費（人資室）；配鎖、開會便當費、活動餐費及延診便當費（各單位交事務組統合）；志工餐費（社工室）；醫院名義學會(含TQIP)會費（交人資室統合）；員工健檢（勞安室）；刷卡手續費（出納組）。",
+        basis: "依照實際需要編列。"
+      },
+
+      // --- 非醫務活動支出 (6201~629999) ---
+      {
+        category: "非醫務活動支出",
+        code: "6201",
+        title: "利息支出",
+        unit: "出納組、會計室",
+        voucherTemplate: "【月份】銀行借款利息支出（附銀行利息單）",
+        definition: "向金融事業及其他債權人借款所發生之利息。",
+        examples: "長短期銀行借款利息。",
+        basis: "依實際貸款利率編列。"
+      },
+      {
+        category: "非醫務活動支出",
+        code: "6202",
+        title: "處分資產損失",
+        unit: "會計室、資材組",
+        voucherTemplate: "固定資產【資產名稱/財編】報廢除帳損失（附報廢申請單）",
+        definition: "固定資產報廢之費用。",
+        examples: "未達年限報廢或處分之淨損失。",
+        basis: "依去年經驗值編列。"
+      },
+      {
+        category: "非醫務活動支出",
+        code: "6212",
+        title: "教研支出",
+        unit: "教學部、研究部及各單位",
+        voucherTemplate: "【補助計畫名稱】研究/教學執行費用（附計畫核定函及單據）",
+        definition: "接受政府機關及國內外機關團體計劃補助之支出。",
+        examples: "衛福部、國科會等外部補助計畫相關支出。",
+        basis: "依年度計劃編列。"
+      },
+      {
+        category: "非醫務活動支出",
+        code: "629901 / 629903 / 629999",
+        title: "社會服務補助 / 醫療事務處理費 / 其他支出",
+        unit: "社會工作室、危機管理委員會、會計室",
+        voucherTemplate: "【案號/說明】病患救助補助款 / 醫療事件處理費 / 過期藥品報廢損失",
+        definition: "629901 病患符合救濟辦法補助款；629903 醫療事件產生費用；629999 過期藥品報廢與交換損失。",
+        examples: "社工急難救助、醫糾處理費、藥品報廢損失。",
+        basis: "依過去經驗值編列。"
+      },
+
+      // --- 收入 (5101~559999) ---
+      {
+        category: "收入",
+        code: "5101 / 5103 / 5199",
+        title: "醫務收入（門診 / 住院 / 代檢 / 健檢）",
+        unit: "各醫療單位、醫學檢驗科、健管中心、預防保健中心、會計室",
+        voucherTemplate: "【月份】門診/住院/代檢/健檢醫務收入認列（附醫務收入彙總表）",
+        definition: "醫院本業醫療服務收入，包含門診、住院、行政（兒童醫療補助款）、代檢及健檢收入。",
+        examples: "5101 門診、5103 住院（各醫療單位按月編列，切勿逕以平均數為之）；519902 兒童醫療補助款（會計室）；519903 外界委託代檢（醫學檢驗科）；519904 健檢（健管中心、預防保健中心）。",
+        basis: "依各科醫師數、開診數、病床數、預計成長率並依季節性差異按月編列。"
+      },
+      {
+        category: "收入",
+        code: "5300 / 5400",
+        title: "醫務收入折讓 / 健保核減數與點值調整數",
+        unit: "會計室",
+        voucherTemplate: "【月份】員工優待減免折讓 / 健保核減數與點值調整提列",
+        definition: "5301/5303 員工及員眷優待減免折讓；5401 健保核減數、5402 健保支付點值調整數。",
+        examples: "門住診員工折讓、健保總額點值調整。",
+        basis: "依歷史經驗值預計淨核減率與總額調整金額提列。"
+      },
+      {
+        category: "收入",
+        code: "5501~559999",
+        title: "非醫務活動收入（利息 / 捐贈 / 教研 / 實習 / 其他）",
+        unit: "出納組、社工室、秘書室、教學部、事務組、營養室、藥劑部、護理部、工務組、會計室",
+        voucherTemplate: "【月份】【收入項目】入帳（附收據存根/銀行對帳單）",
+        definition: "非本業醫務之各項收入項目。",
+        examples: "5501 利息收入（出納組）、550403/550499 捐贈收入（社工室/秘書室）、5507 教研收入（教學部/研究部等）、559901 實習收入（教學/護理/檢驗/藥劑）、559905 場地清潔管理費（事務組）、559906 餐費（營養室）、559907 新藥審查費（藥劑部）、559999 照服費（護理部）/宿舍費（事務組）/售電（工務組）。",
+        basis: "依合約、募款計劃及過去經驗值按月編列。"
+      }
+    ];
+    /*__EMBEDDED_BUDGET_END__*/
+
+    const STORAGE_KEY_ASSET = "accounting_asset_search_data_v1";
+    const STORAGE_KEY_PD = "accounting_perdiem_search_data_v1";
+    const STORAGE_KEY_TAX = "accounting_tax_search_data_v1";
+    const STORAGE_KEY_BUDGET = "accounting_budget_search_data_v2";
+    const PAGE_SIZE = 20;
+
+    // 預設顯示「116 預算編製手冊查詢」分頁
+    let activeTab = "budget";
+
+    let allData = [], filteredData = [], selectedSubject = "全部", currentPage = 1;
+    let pdAllData = [], pdFilteredData = [], pdSelectedRegion = "全部", pdCurrentPage = 1;
+    let taxAllData = [], taxFilteredData = [], taxSelectedChapter = "全部";
+    let budgetAllData = [], budgetFilteredData = [], budgetSelectedCategory = "全部";
+
+    const SYNONYM_GROUPS = [
+      ["冷氣", "空調"], ["筆電", "筆記型電腦", "notebook", "laptop"],
+      ["電腦", "主機", "pc"], ["印表機", "複合機", "事務機", "影印機"],
+      ["監視器", "攝影機", "cctv"], ["整修", "裝修", "修繕", "翻修"],
+      ["8萬元", "八萬元", "8萬"], ["3000", "三千", "3,000"]
+    ];
+    // 莫蘭迪色系科目標籤
+    const SUBJECT_COLORS = [
+      "bg-[#EFF3F1] text-[#4D5E56] border-[#D4DFD9]",
+      "bg-[#EFF3F6] text-[#4B6070] border-[#D4E0E7]",
+      "bg-[#F2EFF4] text-[#5C4F63] border-[#DDD5E2]",
+      "bg-[#F6F1EA] text-[#7A644E] border-[#E5D7C6]",
+      "bg-[#F7EFEF] text-[#7F5454] border-[#E6D1D1]"
+    ];
+    const subjectColorMap = {};
+
+    function getSubjectBadgeClass(s) {
+      if (!subjectColorMap[s]) subjectColorMap[s] = SUBJECT_COLORS[Object.keys(subjectColorMap).length % SUBJECT_COLORS.length];
+      return subjectColorMap[s];
+    }
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+    function normalizeText(str) {
+      return String(str ?? "").toLowerCase().replace(/臺/g, "台");
+    }
+    function expandKeyword(kw) {
+      const norm = normalizeText(kw);
+      const terms = new Set([norm]);
+      SYNONYM_GROUPS.forEach(group => {
+        const ng = group.map(normalizeText);
+        if (ng.some(g => norm.includes(g) || g === norm)) ng.forEach(g => terms.add(g));
+      });
+      return Array.from(terms);
+    }
+    function highlightText(text, keywords) {
+      let safe = escapeHtml(text);
+      if (!keywords || !keywords.length) return safe;
+      const expanded = [];
+      keywords.forEach(k => expandKeyword(k).forEach(t => expanded.push(t)));
+      const terms = Array.from(new Set(expanded.filter(Boolean))).sort((a, b) => b.length - a.length);
+      const pattern = terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+      return pattern ? safe.replace(new RegExp(`(${pattern})`, "gi"), `<mark class="bg-[#F3E2A9] text-[#4A4540] rounded px-0.5 font-semibold">$1</mark>`) : safe;
+    }
+    function copyToClipboard(text, msg) {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.left = "-9999px";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); showToast(msg || "已複製！"); } catch { showToast("複製失敗"); }
+      document.body.removeChild(ta);
+    }
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      document.getElementById("toastText").textContent = msg;
+      t.classList.remove("hidden");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => t.classList.add("hidden"), 2600);
+    }
+
+    // 頂部 Icon SVG 切換（配合四個莫蘭迪主題）
+    const HEADER_SVGS = {
+      asset: `<svg class="w-7 h-7" viewBox="0 0 36 36" fill="none"><path d="M12 21H24L22.2 29H13.8L12 21Z" fill="#DFB89F"/><rect x="11" y="19" width="14" height="3" rx="1.5" fill="#C99B7F"/><path d="M18 19V12" stroke="#F0F5F2" stroke-width="2.2" stroke-linecap="round"/><path d="M18 15C14.5 15 11.5 12.5 11.2 9C14.7 9 17.6 11.2 18 15Z" fill="#E3ECE7"/><path d="M18 13.5C21.5 13.5 24.5 11 24.8 7.5C21.3 7.5 18.4 9.7 18 13.5Z" fill="#FFFFFF"/></svg>`,
+      perdiem: `<svg class="w-7 h-7" viewBox="0 0 36 36" fill="none"><path d="M7 25H20C21.8 25 23.2 23.6 23.2 21.8C23.2 20.1 22 18.8 20.4 18.6C19.9 16.5 18 15 15.7 15C13.6 15 11.8 16.3 11.1 18.2C9 18.4 7 20.1 7 22.2V25Z" fill="#E9F0F4"/><path d="M27.5 9.5L16.5 13.8L19.2 16.2L22 18.8L27.5 9.5Z" fill="#FFFFFF"/><path d="M16.5 13.8L13 12.6L14.6 10.8L20 12.2L27.5 9.5" stroke="#DDE7EE" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
+      tax: `<svg class="w-7 h-7" viewBox="0 0 36 36" fill="none"><rect x="8" y="7" width="16" height="21" rx="3.2" fill="#FFFDF9"/><path d="M11.5 7V28" stroke="#E2D3C3" stroke-width="2"/><path d="M14.5 12.5H20.5M14.5 16H18.5" stroke="#B59A7E" stroke-width="1.8" stroke-linecap="round"/><circle cx="23.5" cy="22.5" r="4.5" fill="#FFFDF9" stroke="#7E674F" stroke-width="2"/><path d="M26.8 25.8L29.5 28.5" stroke="#7E674F" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+      budget: `<svg class="w-7 h-7" viewBox="0 0 36 36" fill="none"><rect x="7" y="6" width="22" height="24" rx="4" fill="#FFFDF9" stroke="#6B5C73" stroke-width="1.8"/><path d="M11 6V30" stroke="#D9CFD9" stroke-width="2"/><path d="M19.5 14.5C19.5 13.1 20.6 12 22 12C22.8 12 23.5 12.4 24 13C24.5 12.4 25.2 12 26 12C27.4 12 28.5 13.1 28.5 14.5C28.5 17 24 20 24 20C24 20 19.5 17 19.5 14.5Z" fill="#DF9BA2" transform="translate(-3.5, 0) scale(0.95)"/><rect x="14" y="21" width="10" height="2" rx="1" fill="#C2B5C9"/><rect x="14" y="25" width="7" height="2" rx="1" fill="#DCD4E0"/></svg>`
+    };
+
+    // =========================================================================
+    // 2. 四合一分頁切換
+    // =========================================================================
+    function switchTab(tab) {
+      activeTab = tab;
+      document.getElementById("assetView").classList.toggle("hidden", tab !== "asset");
+      document.getElementById("perDiemView").classList.toggle("hidden", tab !== "perdiem");
+      document.getElementById("taxView").classList.toggle("hidden", tab !== "tax");
+      document.getElementById("budgetView").classList.toggle("hidden", tab !== "budget");
+
+      const baseInactive = "tab-btn whitespace-nowrap px-4 py-3 text-sm font-medium border-b-2 border-transparent text-[#8C837A] transition cursor-pointer flex items-center gap-2";
+      document.getElementById("tabAssetBtn").className = tab === "asset"
+        ? "tab-btn whitespace-nowrap px-4 py-3 text-sm font-bold border-b-2 border-[#5E736A] text-[#4A5C54] bg-[#EFF3F1] transition cursor-pointer flex items-center gap-2"
+        : baseInactive + " hover:text-[#5E736A] hover:bg-[#EFF3F1]";
+      document.getElementById("tabPerDiemBtn").className = tab === "perdiem"
+        ? "tab-btn whitespace-nowrap px-4 py-3 text-sm font-bold border-b-2 border-[#5F798D] text-[#4A6070] bg-[#EFF3F6] transition cursor-pointer flex items-center gap-2"
+        : baseInactive + " hover:text-[#5F798D] hover:bg-[#EFF3F6]";
+      document.getElementById("tabTaxBtn").className = tab === "tax"
+        ? "tab-btn whitespace-nowrap px-4 py-3 text-sm font-bold border-b-2 border-[#947B61] text-[#6E5A45] bg-[#F5F1EC] transition cursor-pointer flex items-center gap-2"
+        : baseInactive + " hover:text-[#947B61] hover:bg-[#F5F1EC]";
+      document.getElementById("tabBudgetBtn").className = tab === "budget"
+        ? "tab-btn whitespace-nowrap px-4 py-3 text-sm font-bold border-b-2 border-[#776880] text-[#5C4F63] bg-[#F2EFF4] transition cursor-pointer flex items-center gap-2"
+        : baseInactive + " hover:text-[#776880] hover:bg-[#F2EFF4]";
+
+      const iconBox = document.getElementById("headerIconBox");
+      iconBox.innerHTML = HEADER_SVGS[tab];
+      if (tab === "asset") {
+        iconBox.className = "w-11 h-11 rounded-2xl bg-[#7A9086] flex items-center justify-center shadow-sm transition-colors duration-300 shrink-0";
+        document.getElementById("importPanelTitle").textContent = "匯入「固定資產搜尋資料.xls / .xlsx」";
+        document.getElementById("importPanelDesc").textContent = "讀取欄位：品名、會計科目、廠商。";
+        document.getElementById("dropzoneHint").textContent = "固定資產搜尋資料.xls";
+        document.getElementById("dropzoneHint").className = "text-[#5E736A] font-semibold";
+      } else if (tab === "perdiem") {
+        iconBox.className = "w-11 h-11 rounded-2xl bg-[#7B96AB] flex items-center justify-center shadow-sm transition-colors duration-300 shrink-0";
+        document.getElementById("importPanelTitle").textContent = "匯入「國外旅費日支數額修正對照表.xlsx / .csv」";
+        document.getElementById("importPanelDesc").textContent = "讀取欄位：地區、國家、城市/名稱、修正前(115)、修正後(116)、增減比較、說明。";
+        document.getElementById("dropzoneHint").textContent = "國外旅費日支數額修正對照表.xlsx";
+        document.getElementById("dropzoneHint").className = "text-[#5F798D] font-semibold";
+      } else if (tab === "tax") {
+        iconBox.className = "w-11 h-11 rounded-2xl bg-[#B59A7E] flex items-center justify-center shadow-sm transition-colors duration-300 shrink-0";
+        document.getElementById("importPanelTitle").textContent = "匯入「營利事業所得稅查核準則.xlsx / .csv」";
+        document.getElementById("importPanelDesc").textContent = "讀取欄位：章節、條號、標題、摘要、內容。";
+        document.getElementById("dropzoneHint").textContent = "查核準則條文表.xlsx";
+        document.getElementById("dropzoneHint").className = "text-[#947B61] font-semibold";
+      } else {
+        iconBox.className = "w-11 h-11 rounded-2xl bg-[#96869E] flex items-center justify-center shadow-sm transition-colors duration-300 shrink-0";
+        document.getElementById("importPanelTitle").textContent = "匯入「116學年度預算編製手冊.xlsx / .csv」";
+        document.getElementById("importPanelDesc").textContent = "讀取欄位：分類、代碼、標題、編列單位、核銷範本、定義、釋例、編製基準。";
+        document.getElementById("dropzoneHint").textContent = "預算編製手冊.xlsx";
+        document.getElementById("dropzoneHint").className = "text-[#776880] font-semibold";
+      }
+      document.getElementById("importStatus").classList.add("hidden");
+      updateBadge();
+    }
+
+    function updateBadge() {
+      const b = document.getElementById("dataSourceBadge");
+      if (activeTab === "asset") {
+        b.className = "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-[#EFF3F1] text-[#4D5E56] border border-[#D4DFD9]";
+        b.innerHTML = `<span class="w-2 h-2 rounded-full bg-[#7A9086]"></span>固定資產：${allData.length.toLocaleString()} 筆`;
+      } else if (activeTab === "perdiem") {
+        b.className = "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-[#EFF3F6] text-[#4B6070] border border-[#D4E0E7]";
+        b.innerHTML = `<span class="w-2 h-2 rounded-full bg-[#7B96AB]"></span>國外日支：${pdAllData.length.toLocaleString()} 筆`;
+      } else if (activeTab === "tax") {
+        b.className = "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-[#F5F1EC] text-[#7A644E] border border-[#E5D7C6]";
+        b.innerHTML = `<span class="w-2 h-2 rounded-full bg-[#B59A7E]"></span>查準條文：${taxAllData.length.toLocaleString()} 條`;
+      } else {
+        b.className = "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-[#F2EFF4] text-[#5C4F63] border border-[#DDD5E2]";
+        b.innerHTML = `<span class="w-2 h-2 rounded-full bg-[#96869E]"></span>預算手冊：${budgetAllData.length.toLocaleString()} 筆`;
+      }
+    }
+
+    // =========================================================================
+    // 3. 初始化
+    // =========================================================================
+    function loadInitialData() {
+      const loadLS = (k, fallback) => {
+        try { const s = JSON.parse(localStorage.getItem(k)); if (s && Array.isArray(s.rows) && s.rows.length) return s.rows; } catch {}
+        return [...fallback];
+      };
+      allData = loadLS(STORAGE_KEY_ASSET, DEFAULT_DEMO_DATA);
+      pdAllData = loadLS(STORAGE_KEY_PD, DEFAULT_PERDIEM_DATA);
+      taxAllData = loadLS(STORAGE_KEY_TAX, DEFAULT_TAX_DATA);
+      budgetAllData = loadLS(STORAGE_KEY_BUDGET, DEFAULT_BUDGET_DATA);
+
+      renderCategoryFilters(); applyFilters();
+      renderPdRegionFilters(); applyPdFilters();
+      renderTaxChapterFilters(); applyTaxFilters();
+      renderBudgetCategoryFilters(); applyBudgetFilters();
+      switchTab("budget");
+    }
+
+    // =========================================================================
+    // 4. 固定資產邏輯
+    // =========================================================================
+    function renderCategoryFilters() {
+      const counts = {};
+      allData.forEach(i => counts[i.subject] = (counts[i.subject] || 0) + 1);
+      const c = document.getElementById("categoryFilters"); c.innerHTML = "";
+      const makeBtn = (label, active, onClick) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `px-3.5 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${active ? "bg-[#7A9086] text-white border-[#7A9086] shadow-sm" : "bg-white text-[#6B635B] border-[#E2DBD1] hover:bg-[#EFF3F1]"}`;
+        btn.textContent = label; btn.onclick = onClick; c.appendChild(btn);
+      };
+      makeBtn(`全部 (${allData.length})`, selectedSubject === "全部", () => { selectedSubject = "全部"; currentPage = 1; renderCategoryFilters(); applyFilters(); });
+      Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6).forEach(([s, cnt]) => {
+        makeBtn(`${s} (${cnt})`, selectedSubject === s, () => { selectedSubject = s; currentPage = 1; renderCategoryFilters(); applyFilters(); });
+      });
+    }
+
+    function applyFilters() {
+      const raw = document.getElementById("searchInput").value.trim();
+      const kws = raw.split(/\s+/).filter(Boolean);
+      document.getElementById("clearSearchBtn").classList.toggle("hidden", !raw);
+
+      const kwMatched = allData.filter(item => {
+        if (!kws.length) return true;
+        const hay = normalizeText(`${item.name} ${item.subject} ${item.vendor}`);
+        return kws.every(kw => expandKeyword(kw).some(t => hay.includes(t)));
+      });
+      filteredData = kwMatched.filter(i => selectedSubject === "全部" || i.subject === selectedSubject);
+      document.getElementById("totalCount").textContent = allData.length.toLocaleString();
+      document.getElementById("displayCount").textContent = filteredData.length.toLocaleString();
+
+      const box = document.getElementById("recommendationBox");
+      const recC = document.getElementById("recommendedSubjects");
+      if (!raw || !kwMatched.length) {
+        box.classList.add("hidden");
+      } else {
+        const stats = {};
+        kwMatched.forEach(r => stats[r.subject] = (stats[r.subject] || 0) + 1);
+        recC.innerHTML = "";
+        Object.entries(stats).sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([subj, cnt], idx) => {
+          const pct = Math.round((cnt / kwMatched.length) * 100);
+          const isAct = selectedSubject === subj;
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs sm:text-sm font-bold transition cursor-pointer ${isAct ? "bg-[#5E736A] text-white shadow-sm" : idx === 0 ? "bg-[#7A9086] hover:bg-[#5E736A] text-white shadow-sm" : "bg-white hover:bg-[#EFF3F1] text-[#5E736A] border border-[#D4DFD9]"}`;
+          b.innerHTML = `<span>${escapeHtml(subj)}</span><span class="text-xs font-medium opacity-90">${cnt} 筆 (${pct}%)</span>`;
+          b.onclick = () => { selectedSubject = isAct ? "全部" : subj; currentPage = 1; renderCategoryFilters(); applyFilters(); };
+          recC.appendChild(b);
+        });
+        document.getElementById("matchCountSummary").textContent = filteredData.length.toLocaleString();
+        box.classList.remove("hidden");
+      }
+
+      const tbody = document.getElementById("resultsBody");
+      const empty = document.getElementById("emptyState");
+      const bar = document.getElementById("paginationBar");
+      if (!filteredData.length) { tbody.innerHTML = ""; empty.classList.remove("hidden"); bar.classList.add("hidden"); return; }
+      empty.classList.add("hidden"); bar.classList.remove("hidden");
+      const totalPages = Math.max(1, Math.ceil(filteredData.length / PAGE_SIZE));
+      if (currentPage > totalPages) currentPage = totalPages;
+      tbody.innerHTML = filteredData.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).map(row => `
+        <tr class="hover:bg-[#F5F8F6] transition">
+          <td class="py-3.5 px-5 whitespace-nowrap"><span class="px-2.5 py-1 rounded-lg text-xs font-semibold border ${getSubjectBadgeClass(row.subject)}">${highlightText(row.subject, kws)}</span></td>
+          <td class="py-3.5 px-5 font-medium text-[#4A4540]">${highlightText(row.name, kws)}</td>
+          <td class="py-3.5 px-5 text-xs sm:text-sm text-[#7A7168]">${row.vendor ? highlightText(row.vendor, kws) : "-"}</td>
+        </tr>`).join("");
+      document.getElementById("pageInfo").textContent = `第 ${currentPage} 頁，共 ${totalPages} 頁`;
+      document.getElementById("prevPageBtn").disabled = currentPage <= 1;
+      document.getElementById("nextPageBtn").disabled = currentPage >= totalPages;
+    }
+
+    // =========================================================================
+    // 5. 國外日支數額邏輯
+    // =========================================================================
+    function renderPdRegionFilters() {
+      const counts = {};
+      pdAllData.forEach(i => counts[i.region || "其他"] = (counts[i.region || "其他"] || 0) + 1);
+      const c = document.getElementById("pdRegionFilters"); c.innerHTML = "";
+      const makeBtn = (label, active, onClick) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `px-3.5 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${active ? "bg-[#7B96AB] text-white border-[#7B96AB] shadow-sm" : "bg-white text-[#6B635B] border-[#E2DBD1] hover:bg-[#EFF3F6]"}`;
+        btn.textContent = label; btn.onclick = onClick; c.appendChild(btn);
+      };
+      makeBtn(`全部 (${pdAllData.length})`, pdSelectedRegion === "全部", () => { pdSelectedRegion = "全部"; pdCurrentPage = 1; renderPdRegionFilters(); applyPdFilters(); });
+      Object.entries(counts).forEach(([r, cnt]) => {
+        makeBtn(`${r} (${cnt})`, pdSelectedRegion === r, () => { pdSelectedRegion = r; pdCurrentPage = 1; renderPdRegionFilters(); applyPdFilters(); });
+      });
+    }
+
+    function applyPdFilters() {
+      const raw = document.getElementById("pdSearchInput").value.trim();
+      const kws = raw.split(/\s+/).filter(Boolean);
+      document.getElementById("pdClearSearchBtn").classList.toggle("hidden", !raw);
+
+      pdFilteredData = pdAllData.filter(item => {
+        if (pdSelectedRegion !== "全部" && item.region !== pdSelectedRegion) return false;
+        if (!kws.length) return true;
+        const hay = normalizeText(`${item.region} ${item.country} ${item.city} ${item.note}`);
+        return kws.every(kw => hay.includes(normalizeText(kw)));
+      });
+      document.getElementById("pdTotalCount").textContent = pdAllData.length.toLocaleString();
+      document.getElementById("pdDisplayCount").textContent = pdFilteredData.length.toLocaleString();
+
+      const tbody = document.getElementById("pdResultsBody");
+      const empty = document.getElementById("pdEmptyState");
+      const bar = document.getElementById("pdPaginationBar");
+      if (!pdFilteredData.length) { tbody.innerHTML = ""; empty.classList.remove("hidden"); bar.classList.add("hidden"); return; }
+      empty.classList.add("hidden"); bar.classList.remove("hidden");
+      const totalPages = Math.max(1, Math.ceil(pdFilteredData.length / PAGE_SIZE));
+      if (pdCurrentPage > totalPages) pdCurrentPage = totalPages;
+      tbody.innerHTML = pdFilteredData.slice((pdCurrentPage - 1) * PAGE_SIZE, pdCurrentPage * PAGE_SIZE).map(row => {
+        const d = Number(row.diff);
+        const diffHtml = d > 0 ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-[#EFF3F1] text-[#4D6358] border border-[#D4DFD9]">+${d}</span>`
+          : d < 0 ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-[#F7EFEF] text-[#8F5A5A] border border-[#E6D1D1]">${d}</span>`
+          : `<span class="text-[#A8A097]">0</span>`;
+        return `
+          <tr class="hover:bg-[#F5F8FA] transition">
+            <td class="py-3.5 px-4 text-xs text-[#8C837A] whitespace-nowrap">${escapeHtml(row.region || "-")}</td>
+            <td class="py-3.5 px-4 font-medium text-[#5E5750]">${highlightText(row.country, kws)}</td>
+            <td class="py-3.5 px-4 font-medium text-[#4A4540]">${highlightText(row.city, kws)}</td>
+            <td class="py-3.5 px-4 text-right font-mono text-[#7A7168]">$${row.rate115}</td>
+            <td class="py-3.5 px-4 text-right font-mono font-bold text-[#5F798D]">$${row.rate116}</td>
+            <td class="py-3.5 px-4 text-center">${diffHtml}</td>
+            <td class="py-3.5 px-4 text-xs text-[#8C837A]">${highlightText(row.note || "", kws)}</td>
+          </tr>`;
+      }).join("");
+      document.getElementById("pdPageInfo").textContent = `第 ${pdCurrentPage} 頁，共 ${totalPages} 頁`;
+      document.getElementById("pdPrevPageBtn").disabled = pdCurrentPage <= 1;
+      document.getElementById("pdNextPageBtn").disabled = pdCurrentPage >= totalPages;
+    }
+
+    // =========================================================================
+    // 6. 查準規定查詢邏輯
+    // =========================================================================
+    function renderTaxChapterFilters() {
+      const counts = {};
+      taxAllData.forEach(i => counts[i.chapter || "其他"] = (counts[i.chapter || "其他"] || 0) + 1);
+      const c = document.getElementById("taxChapterFilters"); c.innerHTML = "";
+      const makeBtn = (label, active, onClick) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `px-3.5 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${active ? "bg-[#B59A7E] text-white border-[#B59A7E] shadow-sm" : "bg-white text-[#6B635B] border-[#E2DBD1] hover:bg-[#F5F1EC]"}`;
+        btn.textContent = label; btn.onclick = onClick; c.appendChild(btn);
+      };
+      makeBtn(`全部 (${taxAllData.length})`, taxSelectedChapter === "全部", () => { taxSelectedChapter = "全部"; renderTaxChapterFilters(); applyTaxFilters(); });
+      Object.entries(counts).forEach(([ch, cnt]) => {
+        makeBtn(`${ch} (${cnt})`, taxSelectedChapter === ch, () => { taxSelectedChapter = ch; renderTaxChapterFilters(); applyTaxFilters(); });
+      });
+    }
+
+    function applyTaxFilters() {
+      const raw = document.getElementById("taxSearchInput").value.trim();
+      const kws = raw.split(/\s+/).filter(Boolean);
+      document.getElementById("taxClearSearchBtn").classList.toggle("hidden", !raw);
+
+      taxFilteredData = taxAllData.filter(item => {
+        if (taxSelectedChapter !== "全部" && item.chapter !== taxSelectedChapter) return false;
+        if (!kws.length) return true;
+        const hay = normalizeText(`${item.chapter} ${item.article} ${item.title} ${item.summary} ${item.content}`);
+        return kws.every(kw => expandKeyword(kw).some(t => hay.includes(t)));
+      });
+
+      document.getElementById("taxTotalCount").textContent = taxAllData.length.toLocaleString();
+      document.getElementById("taxDisplayCount").textContent = taxFilteredData.length.toLocaleString();
+
+      const list = document.getElementById("taxResultsList");
+      const empty = document.getElementById("taxEmptyState");
+      if (!taxFilteredData.length) { list.innerHTML = ""; empty.classList.remove("hidden"); return; }
+      empty.classList.add("hidden");
+
+      list.innerHTML = taxFilteredData.map(row => {
+        const copyText = `【營利事業所得稅查核準則 ${row.article}｜${row.title}】\n${row.content}`;
+        return `
+          <article class="morandi-card rounded-3xl p-5 transition">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2.5 py-1 rounded-xl text-xs font-bold bg-[#F5F1EC] text-[#7A644E] border border-[#E5D7C6]">${highlightText(row.article, kws)}</span>
+                <span class="text-xs text-[#8C837A] font-medium">${escapeHtml(row.chapter)}</span>
+                <h3 class="text-base font-bold text-[#4A4540]">${highlightText(row.title, kws)}</h3>
+              </div>
+              <button type="button" data-copy="${escapeHtml(copyText)}" class="tax-copy-btn inline-flex items-center gap-1 px-3 py-1 rounded-xl text-xs font-medium text-[#7A644E] bg-[#F5F1EC] hover:bg-[#EBE3D9] border border-[#E5D7C6] transition cursor-pointer self-start sm:self-auto shrink-0">
+                複製條文
+              </button>
+            </div>
+            ${row.summary ? `<p class="text-xs font-medium text-[#6E5A45] bg-[#FAF6F1] rounded-2xl px-3.5 py-2.5 mb-3 border border-[#EFE6DA]"><strong>重點提示：</strong>${highlightText(row.summary, kws)}</p>` : ""}
+            <div class="text-sm text-[#5E5750] leading-relaxed whitespace-pre-line">${highlightText(row.content, kws)}</div>
+          </article>`;
+      }).join("");
+      list.querySelectorAll(".tax-copy-btn").forEach(btn => btn.onclick = () => copyToClipboard(btn.dataset.copy, "已複製條文內容！"));
+    }
+
+    // =========================================================================
+    // 7. 116 預算編製手冊查詢邏輯（強調：編列單位 ＋ 核銷範本）
+    // =========================================================================
+    const BUDGET_CAT_ORDER = ["資本支出", "費用支出", "非醫務活動支出", "收入"];
+
+    function renderBudgetCategoryFilters() {
+      const counts = {};
+      budgetAllData.forEach(i => counts[i.category || "其他"] = (counts[i.category || "其他"] || 0) + 1);
+      const c = document.getElementById("budgetCategoryFilters"); c.innerHTML = "";
+      const makeBtn = (label, active, onClick) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `px-3.5 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${active ? "bg-[#96869E] text-white border-[#96869E] shadow-sm" : "bg-white text-[#6B635B] border-[#E2DBD1] hover:bg-[#F2EFF4]"}`;
+        btn.textContent = label; btn.onclick = onClick; c.appendChild(btn);
+      };
+      makeBtn(`全部 (${budgetAllData.length})`, budgetSelectedCategory === "全部", () => { budgetSelectedCategory = "全部"; renderBudgetCategoryFilters(); applyBudgetFilters(); });
+      const orderedKeys = [...BUDGET_CAT_ORDER.filter(k => counts[k]), ...Object.keys(counts).filter(k => !BUDGET_CAT_ORDER.includes(k))];
+      orderedKeys.forEach(cat => {
+        makeBtn(`${cat} (${counts[cat]})`, budgetSelectedCategory === cat, () => { budgetSelectedCategory = cat; renderBudgetCategoryFilters(); applyBudgetFilters(); });
+      });
+    }
+
+    function applyBudgetFilters() {
+      const raw = document.getElementById("budgetSearchInput").value.trim();
+      const kws = raw.split(/\s+/).filter(Boolean);
+      document.getElementById("budgetClearSearchBtn").classList.toggle("hidden", !raw);
+
+      budgetFilteredData = budgetAllData.filter(item => {
+        if (budgetSelectedCategory !== "全部" && item.category !== budgetSelectedCategory) return false;
+        if (!kws.length) return true;
+        const hay = normalizeText(`${item.category} ${item.code} ${item.title} ${item.unit} ${item.voucherTemplate} ${item.definition} ${item.examples} ${item.basis}`);
+        return kws.every(kw => expandKeyword(kw).some(t => hay.includes(t)));
+      });
+
+      document.getElementById("budgetTotalCount").textContent = budgetAllData.length.toLocaleString();
+      document.getElementById("budgetDisplayCount").textContent = budgetFilteredData.length.toLocaleString();
+
+      const list = document.getElementById("budgetResultsList");
+      const empty = document.getElementById("budgetEmptyState");
+      if (!budgetFilteredData.length) { list.innerHTML = ""; empty.classList.remove("hidden"); return; }
+      empty.classList.add("hidden");
+
+      list.innerHTML = budgetFilteredData.map(row => {
+        const isUnified = (row.unit || "").includes("統編") || (row.unit || "").includes("統合");
+        const fullCopyText = `【116預算手冊｜${row.code} ${row.title}】\n編列單位：${row.unit}\n核銷範本：${row.voucherTemplate}\n【定義】${row.definition}\n【釋例】${row.examples}\n【編製基準】${row.basis}`;
+        return `
+          <article class="morandi-card rounded-3xl p-5 sm:p-6 transition">
+            <!-- 標題列 -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-3 py-1 rounded-xl text-xs font-bold bg-[#F2EFF4] text-[#5C4F63] border border-[#DDD5E2] font-mono">${highlightText(row.code, kws)}</span>
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#F6F4F0] text-[#7A7168] border border-[#E8E2D9]">${escapeHtml(row.category)}</span>
+                <h3 class="text-base sm:text-lg font-bold text-[#4A4540]">${highlightText(row.title, kws)}</h3>
+              </div>
+              <button type="button" data-copy="${escapeHtml(fullCopyText)}" class="budget-copy-btn inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-medium text-[#5C4F63] bg-[#F2EFF4] hover:bg-[#E7E1EB] border border-[#DDD5E2] transition cursor-pointer self-start sm:self-auto shrink-0">
+                複製整張卡片
+              </button>
+            </div>
+
+            <!-- 核心重點雙欄：編列單位 + 核銷範本 -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+              <!-- 編列單位 -->
+              <div class="bg-[#F6F4F8] rounded-2xl p-3.5 border border-[#E5DFEA] flex flex-col justify-between gap-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-bold text-[#6B5C73] tracking-wider">編列單位</span>
+                  ${isUnified ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#96869E] text-white">需統編 / 統合</span>` : ""}
+                </div>
+                <p class="text-sm font-semibold text-[#4A4540]">${highlightText(row.unit || "-", kws)}</p>
+              </div>
+
+              <!-- 核銷範本 / 常見摘要 -->
+              <div class="bg-[#F8F5F0] rounded-2xl p-3.5 border border-[#EAE2D6] flex flex-col justify-between gap-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-bold text-[#8A745D] tracking-wider">核銷範本 / 常見摘要</span>
+                  <button type="button" data-copy="${escapeHtml(row.voucherTemplate || "")}" class="budget-copy-btn px-2.5 py-0.5 rounded-lg text-[11px] font-semibold bg-white hover:bg-[#F2ECE3] text-[#7A644E] border border-[#DFD4C4] transition cursor-pointer">
+                    複製摘要
+                  </button>
+                </div>
+                <p class="text-sm text-[#4A4540]">${highlightText(row.voucherTemplate || "-", kws)}</p>
+              </div>
+            </div>
+
+            <!-- 手冊詳細內容：定義 / 釋例 / 編製基準 -->
+            <div class="space-y-2 text-sm text-[#5E5750] leading-relaxed bg-[#FAF8F5] rounded-2xl p-4 border border-[#EFEAE2]">
+              ${row.definition ? `<p><strong class="text-[#4A4540]">【定義】</strong>${highlightText(row.definition, kws)}</p>` : ""}
+              ${row.examples ? `<p><strong class="text-[#4A4540]">【釋例】</strong>${highlightText(row.examples, kws)}</p>` : ""}
+              ${row.basis ? `<p><strong class="text-[#4A4540]">【編製基準】</strong>${highlightText(row.basis, kws)}</p>` : ""}
+            </div>
+          </article>`;
+      }).join("");
+      list.querySelectorAll(".budget-copy-btn").forEach(btn => btn.onclick = () => copyToClipboard(btn.dataset.copy, "已複製內容到剪貼簿！"));
+    }
+
+    // =========================================================================
+    // 8. Excel 匯入與 HTML 打包匯出
+    // =========================================================================
+    function handleExcelFile(file) {
+      if (!file) return;
+      const st = document.getElementById("importStatus");
+      st.className = "mt-3 text-sm rounded-xl p-3 bg-[#EFF3F6] text-[#4B6070] border border-[#D4E0E7]";
+      st.textContent = "解析中..."; st.classList.remove("hidden");
+
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
+          const rawRows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+          const fv = (r, ks) => { for (const k of ks) if (r[k] !== undefined && r[k] !== "") return r[k]; return ""; };
+
+          if (activeTab === "asset") {
+            allData = rawRows.map(r => ({
+              name: String(fv(r, ["品名", "資產名稱", "名稱"])).trim(),
+              subject: String(fv(r, ["會計科目", "科目"])).trim() || "未分類",
+              vendor: String(fv(r, ["廠商", "供應商", "廠商名稱"])).trim()
+            })).filter(r => r.name);
+            localStorage.setItem(STORAGE_KEY_ASSET, JSON.stringify({ rows: allData }));
+            selectedSubject = "全部"; currentPage = 1; renderCategoryFilters(); applyFilters();
+          } else if (activeTab === "perdiem") {
+            pdAllData = rawRows.map(r => ({
+              region: String(fv(r, ["地區", "區域"])).trim() || "其他",
+              country: String(fv(r, ["國家"])).trim(),
+              city: String(fv(r, ["城市", "城市或其他", "名稱"])).trim(),
+              rate115: fv(r, ["修正前(115)", "修正前", "115", "現行日支數額"]),
+              rate116: fv(r, ["修正後(116)", "修正後", "116", "修正後日支數額"]),
+              diff: fv(r, ["增減比較", "增減", "差異"]),
+              note: String(fv(r, ["說明", "備註"])).trim()
+            })).filter(r => r.country || r.city);
+            localStorage.setItem(STORAGE_KEY_PD, JSON.stringify({ rows: pdAllData }));
+            pdSelectedRegion = "全部"; pdCurrentPage = 1; renderPdRegionFilters(); applyPdFilters();
+          } else if (activeTab === "tax") {
+            taxAllData = rawRows.map(r => ({
+              chapter: String(fv(r, ["章節", "章"])).trim() || "其他",
+              article: String(fv(r, ["條號", "條次"])).trim(),
+              title: String(fv(r, ["標題", "主題"])).trim(),
+              summary: String(fv(r, ["摘要", "重點", "重點提示"])).trim(),
+              content: String(fv(r, ["內容", "條文", "條文內容"])).trim()
+            })).filter(r => r.article || r.content);
+            localStorage.setItem(STORAGE_KEY_TAX, JSON.stringify({ rows: taxAllData }));
+            taxSelectedChapter = "全部"; renderTaxChapterFilters(); applyTaxFilters();
+          } else {
+            budgetAllData = rawRows.map(r => ({
+              category: String(fv(r, ["分類", "類別"])).trim() || "其他",
+              code: String(fv(r, ["代碼", "科目代碼", "編號"])).trim(),
+              title: String(fv(r, ["標題", "項目名稱", "名稱"])).trim(),
+              unit: String(fv(r, ["編列單位", "編製單位", "負責單位"])).trim(),
+              voucherTemplate: String(fv(r, ["核銷範本", "常見摘要", "摘要範本"])).trim(),
+              definition: String(fv(r, ["定義"])).trim(),
+              examples: String(fv(r, ["釋例"])).trim(),
+              basis: String(fv(r, ["編製基準", "基準", "重點"])).trim()
+            })).filter(r => r.code || r.title || r.definition);
+            localStorage.setItem(STORAGE_KEY_BUDGET, JSON.stringify({ rows: budgetAllData }));
+            budgetSelectedCategory = "全部"; renderBudgetCategoryFilters(); applyBudgetFilters();
+          }
+          updateBadge();
+          st.className = "mt-3 text-sm rounded-xl p-3 bg-[#EFF3F1] text-[#4D5E56] border border-[#D4DFD9]";
+          st.textContent = "匯入成功！資料已更新並儲存於本機。";
+          showToast("資料已更新並儲存於本機！");
+        } catch (err) {
+          st.className = "mt-3 text-sm rounded-xl p-3 bg-[#F7EFEF] text-[#8F5A5A] border border-[#E6D1D1]";
+          st.textContent = "匯入失敗：" + err.message;
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    document.getElementById("tabAssetBtn").onclick = () => switchTab("asset");
+    document.getElementById("tabPerDiemBtn").onclick = () => switchTab("perdiem");
+    document.getElementById("tabTaxBtn").onclick = () => switchTab("tax");
+    document.getElementById("tabBudgetBtn").onclick = () => switchTab("budget");
+    document.getElementById("toggleImportBtn").onclick = () => document.getElementById("importPanel").classList.toggle("hidden");
+
+    document.getElementById("searchInput").oninput = () => { currentPage = 1; applyFilters(); };
+    document.getElementById("clearSearchBtn").onclick = () => { document.getElementById("searchInput").value = ""; selectedSubject = "全部"; currentPage = 1; renderCategoryFilters(); applyFilters(); };
+    document.querySelectorAll(".quick-kw").forEach(b => b.onclick = () => { document.getElementById("searchInput").value = b.textContent.trim(); selectedSubject = "全部"; currentPage = 1; renderCategoryFilters(); applyFilters(); });
+    document.getElementById("prevPageBtn").onclick = () => { if (currentPage > 1) { currentPage--; applyFilters(); } };
+    document.getElementById("nextPageBtn").onclick = () => { if (currentPage < Math.ceil(filteredData.length / PAGE_SIZE)) { currentPage++; applyFilters(); } };
+
+    document.getElementById("pdSearchInput").oninput = () => { pdCurrentPage = 1; applyPdFilters(); };
+    document.getElementById("pdClearSearchBtn").onclick = () => { document.getElementById("pdSearchInput").value = ""; pdSelectedRegion = "全部"; pdCurrentPage = 1; renderPdRegionFilters(); applyPdFilters(); };
+    document.querySelectorAll(".pd-quick-kw").forEach(b => b.onclick = () => { document.getElementById("pdSearchInput").value = b.textContent.trim(); pdSelectedRegion = "全部"; pdCurrentPage = 1; renderPdRegionFilters(); applyPdFilters(); });
+    document.getElementById("pdPrevPageBtn").onclick = () => { if (pdCurrentPage > 1) { pdCurrentPage--; applyPdFilters(); } };
+    document.getElementById("pdNextPageBtn").onclick = () => { if (pdCurrentPage < Math.ceil(pdFilteredData.length / PAGE_SIZE)) { pdCurrentPage++; applyPdFilters(); } };
+
+    document.getElementById("taxSearchInput").oninput = () => applyTaxFilters();
+    document.getElementById("taxClearSearchBtn").onclick = () => { document.getElementById("taxSearchInput").value = ""; taxSelectedChapter = "全部"; renderTaxChapterFilters(); applyTaxFilters(); };
+    document.querySelectorAll(".tax-quick-kw").forEach(b => b.onclick = () => { document.getElementById("taxSearchInput").value = b.textContent.trim(); taxSelectedChapter = "全部"; renderTaxChapterFilters(); applyTaxFilters(); });
+
+    document.getElementById("budgetSearchInput").oninput = () => applyBudgetFilters();
+    document.getElementById("budgetClearSearchBtn").onclick = () => { document.getElementById("budgetSearchInput").value = ""; budgetSelectedCategory = "全部"; renderBudgetCategoryFilters(); applyBudgetFilters(); };
+    document.querySelectorAll(".budget-quick-kw").forEach(b => b.onclick = () => { document.getElementById("budgetSearchInput").value = b.textContent.trim(); budgetSelectedCategory = "全部"; renderBudgetCategoryFilters(); applyBudgetFilters(); });
+
+    document.getElementById("excelInput").onchange = e => handleExcelFile(e.target.files[0]);
+    const dz = document.getElementById("dropzone");
+    ["dragenter", "dragover"].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add("dropzone-active"); }));
+    ["dragleave", "drop"].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove("dropzone-active"); }));
+    dz.addEventListener("drop", e => handleExcelFile(e.dataTransfer.files[0]));
+
+    document.getElementById("clearStorageBtn").onclick = () => {
+      if (activeTab === "asset") { localStorage.removeItem(STORAGE_KEY_ASSET); allData = [...DEFAULT_DEMO_DATA]; selectedSubject = "全部"; renderCategoryFilters(); applyFilters(); }
+      else if (activeTab === "perdiem") { localStorage.removeItem(STORAGE_KEY_PD); pdAllData = [...DEFAULT_PERDIEM_DATA]; pdSelectedRegion = "全部"; renderPdRegionFilters(); applyPdFilters(); }
+      else if (activeTab === "tax") { localStorage.removeItem(STORAGE_KEY_TAX); taxAllData = [...DEFAULT_TAX_DATA]; taxSelectedChapter = "全部"; renderTaxChapterFilters(); applyTaxFilters(); }
+      else { localStorage.removeItem(STORAGE_KEY_BUDGET); budgetAllData = [...DEFAULT_BUDGET_DATA]; budgetSelectedCategory = "全部"; renderBudgetCategoryFilters(); applyBudgetFilters(); }
+      updateBadge(); showToast("已重設目前分頁為內建資料");
+    };
+
+    document.getElementById("exportHtmlBtn").onclick = () => {
+      let htmlDoc = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+      const rep = (doc, s, e, v, d) => {
+        const si = doc.indexOf(s), ei = doc.indexOf(e);
+        return (si === -1 || ei === -1) ? doc : doc.slice(0, si + s.length) + `\n    const ${v} = ${JSON.stringify(d)};\n    ` + doc.slice(ei);
+      };
+      htmlDoc = rep(htmlDoc, "/*__EMBEDDED_DATA_START__*/", "/*__EMBEDDED_DATA_END__*/", "DEFAULT_DEMO_DATA", allData);
+      htmlDoc = rep(htmlDoc, "/*__EMBEDDED_PERDIEM_START__*/", "/*__EMBEDDED_PERDIEM_END__*/", "DEFAULT_PERDIEM_DATA", pdAllData);
+      htmlDoc = rep(htmlDoc, "/*__EMBEDDED_TAX_START__*/", "/*__EMBEDDED_TAX_END__*/", "DEFAULT_TAX_DATA", taxAllData);
+      htmlDoc = rep(htmlDoc, "/*__EMBEDDED_BUDGET_START__*/", "/*__EMBEDDED_BUDGET_END__*/", "DEFAULT_BUDGET_DATA", budgetAllData);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([htmlDoc], { type: "text/html;charset=utf-8" }));
+      a.download = `會計室整合查詢引擎_四合一_莫蘭迪版.html`;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      showToast("已下載四合一更新版 HTML！");
+    };
+
+    loadInitialData();
+  </script>
+</body>
+</html>
